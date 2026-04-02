@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Folio & Co. — Bookstore</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1a1209; --cream: #f5f0e8; --parchment: #ede6d3;
+    --gold: #c9a84c; --gold-light: #e8c97a; --rust: #b05a2f;
+    --forest: #2d4a3e; --forest-light: #3d6b5a; --muted: #7a6e5f;
+    --border: #d4c9b0; --shadow: rgba(26,18,9,0.12); --danger: #c0392b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', sans-serif; background: var(--cream); color: var(--ink); min-height: 100vh; }
+
+  /* TOPBAR */
+  #topbar { background: var(--ink); color: var(--cream); padding: 0 2rem; display: flex; align-items: center; justify-content: space-between; height: 64px; position: sticky; top: 0; z-index: 100; border-bottom: 2px solid var(--gold); }
+  .logo { font-family: 'Playfair Display', serif; font-size: 1.6rem; font-weight: 900; color: var(--gold); cursor: pointer; }
+  .logo span { color: var(--cream); font-weight: 400; font-style: italic; }
+  .topbar-right { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+  .nav-btn { background: none; border: 1px solid rgba(255,255,255,0.2); color: var(--cream); padding: 0.4rem 1rem; border-radius: 3px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.85rem; transition: all 0.2s; }
+  .nav-btn:hover { background: rgba(255,255,255,0.1); border-color: var(--gold); color: var(--gold); }
+  #cart-btn { background: var(--gold); color: var(--ink); border: none; padding: 0.4rem 1.2rem; border-radius: 3px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.85rem; font-weight: 500; display: flex; align-items: center; gap: 0.4rem; transition: background 0.2s; }
+  #cart-btn:hover { background: var(--gold-light); }
+  #cart-count { background: var(--rust); color: white; border-radius: 50%; width: 18px; height: 18px; font-size: 0.7rem; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+
+  /* PAGES */
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* HERO */
+  #hero { background: var(--forest); color: var(--cream); padding: 5rem 2rem; text-align: center; position: relative; overflow: hidden; }
+  #hero::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(45deg, transparent, transparent 40px, rgba(201,168,76,0.04) 40px, rgba(201,168,76,0.04) 41px); }
+  #hero h1 { font-family: 'Playfair Display', serif; font-size: clamp(2.5rem, 6vw, 5rem); font-weight: 900; line-height: 1.1; position: relative; }
+  #hero h1 em { color: var(--gold); font-style: italic; }
+  #hero p { margin: 1.2rem auto 2rem; max-width: 500px; color: rgba(245,240,232,0.75); font-size: 1.05rem; position: relative; }
+  .search-bar { display: flex; max-width: 540px; margin: 0 auto; }
+  .search-bar input { flex: 1; padding: 0.9rem 1.2rem; border: 2px solid var(--gold); border-right: none; border-radius: 4px 0 0 4px; font-size: 1rem; font-family: 'DM Sans', sans-serif; background: rgba(245,240,232,0.95); color: var(--ink); outline: none; }
+  .search-bar select { padding: 0 0.8rem; border: 2px solid var(--gold); border-right: none; background: rgba(245,240,232,0.95); color: var(--ink); font-family: 'DM Sans', sans-serif; font-size: 0.85rem; cursor: pointer; outline: none; }
+  .search-bar button { padding: 0 1.5rem; background: var(--gold); color: var(--ink); border: 2px solid var(--gold); border-radius: 0 4px 4px 0; font-weight: 600; cursor: pointer; font-size: 1rem; transition: background 0.2s; }
+  .search-bar button:hover { background: var(--gold-light); }
+
+  /* BOOKS */
+  .section-title { font-family: 'Playfair Display', serif; font-size: 1.8rem; margin-bottom: 1.5rem; color: var(--ink); display: flex; align-items: center; gap: 1rem; }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .filters { display: flex; gap: 0.7rem; margin-bottom: 2rem; flex-wrap: wrap; align-items: center; }
+  .filter-label { font-size: 0.85rem; color: var(--muted); font-weight: 500; }
+  .filter-btn { padding: 0.35rem 0.9rem; border: 1px solid var(--border); border-radius: 20px; background: white; cursor: pointer; font-size: 0.82rem; font-family: 'DM Sans', sans-serif; color: var(--muted); transition: all 0.2s; }
+  .filter-btn:hover, .filter-btn.active { background: var(--forest); color: var(--cream); border-color: var(--forest); }
+  .sort-select { padding: 0.35rem 0.8rem; border: 1px solid var(--border); border-radius: 4px; font-family: 'DM Sans', sans-serif; font-size: 0.82rem; background: white; color: var(--ink); cursor: pointer; outline: none; }
+  .books-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1.5rem; }
+  .book-card { background: white; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 8px var(--shadow); transition: transform 0.25s, box-shadow 0.25s; position: relative; }
+  .book-card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px var(--shadow); }
+  .book-cover { height: 220px; display: flex; align-items: center; justify-content: center; font-size: 4rem; position: relative; }
+  .sale-badge { position: absolute; top: 10px; right: 10px; background: var(--rust); color: white; padding: 0.2rem 0.5rem; border-radius: 3px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+  .out-badge { position: absolute; top: 10px; left: 10px; background: #666; color: white; padding: 0.2rem 0.5rem; border-radius: 3px; font-size: 0.7rem; font-weight: 700; }
+  .book-info { padding: 0.9rem; }
+  .book-title { font-family: 'Playfair Display', serif; font-size: 0.95rem; font-weight: 700; line-height: 1.3; margin-bottom: 0.3rem; }
+  .book-author { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.5rem; }
+  .book-price { font-weight: 600; font-size: 1.05rem; color: var(--forest); }
+  .book-price.sale { color: var(--rust); }
+  .book-orig-price { font-size: 0.78rem; color: var(--muted); text-decoration: line-through; margin-left: 0.3rem; }
+  .book-qty { font-size: 0.75rem; color: var(--muted); margin: 0.2rem 0; }
+  .add-btn { width: 100%; margin-top: 0.7rem; padding: 0.5rem; background: var(--forest); color: var(--cream); border: none; border-radius: 4px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.85rem; font-weight: 500; transition: background 0.2s; }
+  .add-btn:hover { background: var(--forest-light); }
+  .add-btn:disabled { background: #ccc; cursor: not-allowed; }
+
+  /* CART */
+  .cart-table { width: 100%; border-collapse: collapse; margin-bottom: 2rem; }
+  .cart-table th { text-align: left; padding: 0.75rem 1rem; background: var(--parchment); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border-bottom: 2px solid var(--border); }
+  .cart-table td { padding: 1rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .cart-item-title { font-family: 'Playfair Display', serif; font-weight: 700; }
+  .cart-item-author { font-size: 0.78rem; color: var(--muted); }
+  .qty-ctrl { display: flex; align-items: center; gap: 0.5rem; }
+  .qty-btn { width: 26px; height: 26px; border: 1px solid var(--border); background: white; cursor: pointer; border-radius: 3px; font-size: 1rem; display: flex; align-items: center; justify-content: center; }
+  .qty-btn:hover { background: var(--parchment); }
+  .remove-btn { color: var(--danger); background: none; border: none; cursor: pointer; font-size: 1.1rem; padding: 0.2rem; }
+  .cart-summary { background: white; border: 1px solid var(--border); border-radius: 6px; padding: 1.5rem; max-width: 380px; margin-left: auto; }
+  .summary-row { display: flex; justify-content: space-between; margin-bottom: 0.7rem; font-size: 0.95rem; }
+  .summary-row.total { font-weight: 700; font-size: 1.1rem; padding-top: 0.7rem; border-top: 2px solid var(--border); }
+  .discount-row { display: flex; gap: 0.5rem; margin: 1rem 0; }
+  .discount-row input { flex: 1; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 4px; font-family: 'DM Sans', sans-serif; outline: none; text-transform: uppercase; }
+  .discount-row input:focus { border-color: var(--forest); }
+  .discount-row button { padding: 0.5rem 1rem; background: var(--forest); color: white; border: none; border-radius: 4px; cursor: pointer; font-family: 'DM Sans', sans-serif; }
+  .discount-msg { font-size: 0.82rem; margin-bottom: 0.5rem; }
+  .discount-msg.ok { color: var(--forest); }
+  .discount-msg.err { color: var(--danger); }
+  .checkout-btn { width: 100%; padding: 0.9rem; background: var(--gold); color: var(--ink); border: none; border-radius: 4px; font-family: 'Playfair Display', serif; font-size: 1.1rem; font-weight: 700; cursor: pointer; transition: background 0.2s; margin-top: 0.5rem; }
+  .checkout-btn:hover { background: var(--gold-light); }
+  .empty-cart { text-align: center; padding: 4rem 2rem; color: var(--muted); }
+  .empty-cart .icon { font-size: 4rem; margin-bottom: 1rem; }
+  .empty-cart h3 { font-family: 'Playfair Display', serif; font-size: 1.5rem; margin-bottom: 0.5rem; color: var(--ink); }
+
+  /* AUTH */
+  #auth-page { max-width: 440px; margin: 4rem auto; padding: 2rem; }
+  .auth-card { background: white; border: 1px solid var(--border); border-radius: 8px; padding: 2.5rem; box-shadow: 0 4px 20px var(--shadow); }
+  .auth-card h2 { font-family: 'Playfair Display', serif; font-size: 1.8rem; margin-bottom: 0.5rem; }
+  .auth-card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.5rem; }
+  .form-group { margin-bottom: 1.1rem; }
+  .form-group label { display: block; font-size: 0.82rem; font-weight: 500; margin-bottom: 0.3rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .form-group input, .form-group select { width: 100%; padding: 0.65rem 0.9rem; border: 1px solid var(--border); border-radius: 4px; font-family: 'DM Sans', sans-serif; font-size: 0.95rem; outline: none; transition: border-color 0.2s; }
+  .form-group input:focus, .form-group select:focus { border-color: var(--forest); }
+  .form-submit { width: 100%; padding: 0.8rem; background: var(--forest); color: white; border: none; border-radius: 4px; font-family: 'DM Sans', sans-serif; font-size: 1rem; font-weight: 500; cursor: pointer; transition: background 0.2s; margin-top: 0.5rem; }
+  .form-submit:hover { background: var(--forest-light); }
+  .form-submit:disabled { background: #aaa; cursor: not-allowed; }
+  .auth-toggle { text-align: center; margin-top: 1.2rem; font-size: 0.87rem; color: var(--muted); }
+  .auth-toggle a { color: var(--forest); cursor: pointer; text-decoration: underline; }
+  .auth-error { color: var(--danger); font-size: 0.83rem; margin-bottom: 0.8rem; display: none; }
+
+  /* ADMIN */
+  #admin-page { padding: 2rem; max-width: 1100px; margin: 0 auto; }
+  .admin-tabs { display: flex; border-bottom: 2px solid var(--border); margin-bottom: 2rem; }
+  .admin-tab { padding: 0.7rem 1.5rem; background: none; border: none; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.9rem; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.2s; }
+  .admin-tab.active { color: var(--forest); border-bottom-color: var(--forest); font-weight: 600; }
+  .admin-section { display: none; }
+  .admin-section.active { display: block; }
+  .admin-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem; gap: 1rem; flex-wrap: wrap; }
+  .btn-primary { padding: 0.55rem 1.2rem; background: var(--forest); color: white; border: none; border-radius: 4px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.88rem; font-weight: 500; transition: background 0.2s; }
+  .btn-primary:hover { background: var(--forest-light); }
+  .btn-danger { padding: 0.4rem 0.8rem; background: none; color: var(--danger); border: 1px solid var(--danger); border-radius: 4px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.8rem; transition: all 0.2s; }
+  .btn-danger:hover { background: var(--danger); color: white; }
+  .btn-edit { padding: 0.4rem 0.8rem; background: none; color: var(--forest); border: 1px solid var(--forest); border-radius: 4px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.8rem; transition: all 0.2s; margin-right: 0.3rem; }
+  .btn-edit:hover { background: var(--forest); color: white; }
+  .data-table { width: 100%; border-collapse: collapse; background: white; border-radius: 6px; overflow: hidden; box-shadow: 0 1px 6px var(--shadow); }
+  .data-table th { background: var(--parchment); padding: 0.7rem 1rem; text-align: left; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+  .data-table td { padding: 0.8rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+  .data-table tr:last-child td { border-bottom: none; }
+  .data-table tr:hover td { background: #fafaf7; }
+
+  /* MODAL */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(26,18,9,0.55); z-index: 200; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: white; border-radius: 8px; padding: 2rem; width: 90%; max-width: 500px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+  .modal h3 { font-family: 'Playfair Display', serif; font-size: 1.4rem; margin-bottom: 1.5rem; }
+  .modal-footer { display: flex; gap: 0.7rem; justify-content: flex-end; margin-top: 1.5rem; }
+  .btn-cancel { padding: 0.55rem 1.1rem; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.88rem; }
+  .btn-save { padding: 0.55rem 1.4rem; background: var(--gold); color: var(--ink); border: none; border-radius: 4px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-size: 0.88rem; font-weight: 600; }
+
+  /* SUCCESS */
+  #order-success-page { max-width: 500px; margin: 5rem auto; padding: 2rem; text-align: center; }
+  .success-card { background: white; border: 1px solid var(--border); border-radius: 8px; padding: 2.5rem; box-shadow: 0 4px 20px var(--shadow); }
+  .success-card h2 { font-family: 'Playfair Display', serif; font-size: 2rem; margin-bottom: 0.7rem; }
+  .success-card p { color: var(--muted); margin-bottom: 1.5rem; }
+  .order-details { text-align: left; background: var(--parchment); border-radius: 4px; padding: 1rem; margin-bottom: 1.5rem; font-size: 0.88rem; }
+  .order-details div { margin-bottom: 0.4rem; }
+
+  /* TOAST */
+  #toast { position: fixed; bottom: 2rem; right: 2rem; background: var(--ink); color: var(--cream); padding: 0.75rem 1.5rem; border-radius: 4px; border-left: 3px solid var(--gold); font-size: 0.88rem; z-index: 999; opacity: 0; transform: translateY(20px); transition: all 0.3s; pointer-events: none; max-width: 320px; }
+  #toast.show { opacity: 1; transform: translateY(0); }
+
+  /* TAGS & UTILITIES */
+  .tag { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 3px; font-size: 0.73rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .tag-green { background: #e6f4ec; color: #2d7a4f; }
+  .tag-orange { background: #fef3e2; color: #b06000; }
+  .tag-red { background: #fde8e8; color: var(--danger); }
+  .tag-blue { background: #e8f0fe; color: #1a56db; }
+  .search-inline { padding: 0.5rem 0.9rem; border: 1px solid var(--border); border-radius: 4px; font-family: 'DM Sans', sans-serif; font-size: 0.88rem; outline: none; width: 220px; }
+  .search-inline:focus { border-color: var(--forest); }
+  .spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.4); border-top-color: white; border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  footer { background: var(--ink); color: rgba(245,240,232,0.5); text-align: center; padding: 2rem; font-size: 0.82rem; margin-top: 4rem; }
+  footer strong { color: var(--gold); }
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div class="logo" onclick="showPage('home')">Folio <span>& Co.</span></div>
+  <div class="topbar-right">
+    <button class="nav-btn" onclick="showPage('shop')">Browse Books</button>
+    <span id="user-nav"></span>
+    <button id="cart-btn" onclick="showPage('cart')">🛒 Cart <span id="cart-count">0</span></button>
+  </div>
+</div>
+
+<!-- HOME -->
+<div id="home-page" class="page active">
+  <div id="hero">
+    <h1>Stories Worth<br><em>Every Page.</em></h1>
+    <p>Discover handpicked titles across every genre — from literary fiction to rare finds.</p>
+    <div class="search-bar">
+      <input type="text" id="hero-search" placeholder="Search by title, author, or genre…" onkeydown="if(event.key==='Enter') heroSearch()">
+      <select id="hero-sort">
+        <option value="">All</option>
+        <option value="price_asc">Price ↑</option>
+        <option value="price_desc">Price ↓</option>
+        <option value="availability">In Stock</option>
+      </select>
+      <button onclick="heroSearch()">Search</button>
+    </div>
+  </div>
+  <div style="padding:2.5rem 2rem; max-width:1200px; margin:0 auto;">
+    <div class="section-title" style="font-size:1.5rem;">Featured Books</div>
+    <div class="books-grid" id="featured-grid"><p style="color:var(--muted)">Loading…</p></div>
+    <div style="text-align:center; margin-top:2rem;">
+      <button class="btn-primary" onclick="showPage('shop')" style="padding:0.75rem 2.5rem; font-size:1rem;">Browse All Books</button>
+    </div>
+  </div>
+</div>
+
+<!-- SHOP -->
+<div id="shop-page" class="page">
+  <div style="padding:2rem; max-width:1200px; margin:0 auto;">
+    <div class="section-title">All Books</div>
+    <div class="filters" id="genre-filters"><span class="filter-label">Genre:</span></div>
+    <div style="display:flex; gap:0.7rem; margin-bottom:1.5rem; align-items:center; flex-wrap:wrap;">
+      <input class="search-inline" type="text" id="shop-search" placeholder="Search books…" oninput="renderShop()">
+      <select class="sort-select" id="shop-sort" onchange="renderShop()">
+        <option value="">Default</option>
+        <option value="price_asc">Price: Low → High</option>
+        <option value="price_desc">Price: High → Low</option>
+        <option value="title">Title A–Z</option>
+        <option value="availability">In Stock First</option>
+      </select>
+    </div>
+    <div class="books-grid" id="shop-grid"></div>
+    <p id="no-results" style="color:var(--muted);display:none;padding:2rem 0;">No books found matching your search.</p>
+  </div>
+</div>
+
+<!-- CART -->
+<div id="cart-page" class="page">
+  <div style="padding:2rem; max-width:950px; margin:0 auto;">
+    <div class="section-title">Shopping Cart</div>
+    <div id="cart-body"></div>
+  </div>
+</div>
+
+<!-- AUTH -->
+<div id="auth-page" class="page">
+  <div class="auth-card">
+    <div id="auth-login">
+      <h2>Welcome Back</h2>
+      <p>Sign in to your Folio & Co. account</p>
+      <div class="auth-error" id="login-error"></div>
+      <div class="form-group"><label>Email</label><input type="email" id="login-email" placeholder="you@example.com"></div>
+      <div class="form-group"><label>Password</label><input type="password" id="login-pass" placeholder="••••••••" onkeydown="if(event.key==='Enter') doLogin()"></div>
+      <button class="form-submit" id="login-btn" onclick="doLogin()">Sign In</button>
+      <div class="auth-toggle">No account? <a onclick="toggleAuth('register')">Create one</a> &nbsp;|&nbsp; <a onclick="quickLogin()">Admin demo</a></div>
+    </div>
+    <div id="auth-register" style="display:none">
+      <h2>Create Account</h2>
+      <p>Join Folio & Co. and start your reading journey</p>
+      <div class="auth-error" id="reg-error"></div>
+      <div class="form-group"><label>Name</label><input type="text" id="reg-name" placeholder="Your name"></div>
+      <div class="form-group"><label>Email</label><input type="email" id="reg-email" placeholder="you@example.com"></div>
+      <div class="form-group"><label>Password</label><input type="password" id="reg-pass" placeholder="Min 6 characters" onkeydown="if(event.key==='Enter') doRegister()"></div>
+      <button class="form-submit" id="reg-btn" onclick="doRegister()">Create Account</button>
+      <div class="auth-toggle">Already have one? <a onclick="toggleAuth('login')">Sign in</a></div>
+    </div>
+  </div>
+</div>
+
+<!-- ORDER SUCCESS -->
+<div id="order-success-page" class="page">
+  <div class="success-card">
+    <div style="font-size:4rem;margin-bottom:1.2rem">📚</div>
+    <h2>Order Placed!</h2>
+    <p>Thank you for your purchase. Your books are on their way!</p>
+    <div class="order-details" id="success-details"></div>
+    <button class="btn-primary" style="width:100%;padding:0.8rem;font-size:1rem;" onclick="showPage('shop')">Continue Shopping</button>
+  </div>
+</div>
+
+<!-- ADMIN -->
+<div id="admin-page" class="page">
+  <div class="section-title">Admin Panel</div>
+  <div class="admin-tabs">
+    <button class="admin-tab active" onclick="setAdminTab('books',this)">📚 Books</button>
+    <button class="admin-tab" onclick="setAdminTab('discounts',this)">🏷️ Discount Codes</button>
+    <button class="admin-tab" onclick="setAdminTab('users',this)">👥 Users</button>
+    <button class="admin-tab" onclick="setAdminTab('orders',this)">📦 Orders</button>
+  </div>
+  <div id="admin-books" class="admin-section active">
+    <div class="admin-toolbar">
+      <input class="search-inline" type="text" placeholder="Search books…" oninput="renderAdminBooks(this.value)">
+      <button class="btn-primary" onclick="openBookModal()">+ Add Book</button>
+    </div>
+    <table class="data-table"><thead><tr><th>Cover</th><th>Title / Author</th><th>Genre</th><th>Price</th><th>Qty</th><th>Sale</th><th>Actions</th></tr></thead><tbody id="admin-books-body"></tbody></table>
+  </div>
+  <div id="admin-discounts" class="admin-section">
+    <div class="admin-toolbar"><span></span><button class="btn-primary" onclick="openDiscountModal()">+ Add Code</button></div>
+    <table class="data-table"><thead><tr><th>Code</th><th>Type</th><th>Value</th><th>Active</th><th>Actions</th></tr></thead><tbody id="admin-discounts-body"></tbody></table>
+  </div>
+  <div id="admin-users" class="admin-section">
+    <table class="data-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="admin-users-body"></tbody></table>
+  </div>
+  <div id="admin-orders" class="admin-section">
+    <div class="admin-toolbar"><span></span>
+      <select class="sort-select" id="order-sort-select" onchange="loadAdminOrders()">
+        <option value="date_desc">Newest First</option><option value="date_asc">Oldest First</option>
+        <option value="customer">By Customer</option><option value="amount_desc">Highest Amount</option><option value="amount_asc">Lowest Amount</option>
+      </select>
+    </div>
+    <table class="data-table"><thead><tr><th>Order #</th><th>Customer</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead><tbody id="admin-orders-body"></tbody></table>
+  </div>
+</div>
+
+<!-- BOOK MODAL -->
+<div class="modal-overlay" id="book-modal">
+  <div class="modal">
+    <h3 id="book-modal-title">Add Book</h3>
+    <input type="hidden" id="book-modal-id">
+    <div class="form-group"><label>Title</label><input type="text" id="bm-title" placeholder="Book title"></div>
+    <div class="form-group"><label>Author</label><input type="text" id="bm-author" placeholder="Author name"></div>
+    <div class="form-group"><label>Genre</label><input type="text" id="bm-genre" placeholder="e.g. Fiction, Mystery, Sci-Fi"></div>
+    <div class="form-group"><label>Price ($)</label><input type="number" id="bm-price" placeholder="12.99" step="0.01" min="0"></div>
+    <div class="form-group"><label>Quantity</label><input type="number" id="bm-qty" placeholder="50" min="0"></div>
+    <div class="form-group"><label>Cover Emoji</label><input type="text" id="bm-emoji" placeholder="📖" maxlength="4"></div>
+    <div class="form-group"><label>Cover Color</label><input type="color" id="bm-color" value="#2d4a3e"></div>
+    <div class="form-group" style="display:flex;align-items:center;gap:0.7rem;">
+      <input type="checkbox" id="bm-sale" style="width:auto">
+      <label for="bm-sale" style="margin:0;text-transform:none;font-size:0.9rem;">Sale Item</label>
+      <input type="number" id="bm-sale-price" placeholder="Sale price" step="0.01" min="0" style="width:120px;padding:0.4rem 0.6rem;border:1px solid var(--border);border-radius:4px;font-family:'DM Sans',sans-serif;">
+    </div>
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeModal('book-modal')">Cancel</button>
+      <button class="btn-save" onclick="saveBook()">Save Book</button>
+    </div>
+  </div>
+</div>
+
+<!-- DISCOUNT MODAL -->
+<div class="modal-overlay" id="discount-modal">
+  <div class="modal">
+    <h3 id="discount-modal-title">Add Discount Code</h3>
+    <input type="hidden" id="dm-id">
+    <div class="form-group"><label>Code</label><input type="text" id="dm-code" placeholder="e.g. SUMMER20" style="text-transform:uppercase"></div>
+    <div class="form-group"><label>Type</label>
+      <select id="dm-type" style="width:100%;padding:0.65rem 0.9rem;border:1px solid var(--border);border-radius:4px;font-family:'DM Sans',sans-serif;outline:none;">
+        <option value="percent">Percent Off (%)</option><option value="fixed">Fixed Amount ($)</option>
+      </select>
+    </div>
+    <div class="form-group"><label>Value</label><input type="number" id="dm-value" placeholder="e.g. 15" min="0" step="0.01"></div>
+    <div class="form-group" style="display:flex;align-items:center;gap:0.7rem;">
+      <input type="checkbox" id="dm-active" checked style="width:auto">
+      <label for="dm-active" style="margin:0;text-transform:none;font-size:0.9rem;">Active</label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeModal('discount-modal')">Cancel</button>
+      <button class="btn-save" onclick="saveDiscount()">Save Code</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<footer><strong>Folio & Co.</strong> — A curated bookstore experience &nbsp;·&nbsp; © 2026</footer>
+
+<script>
+// ──────────────────────────────────────────────
+//  CONFIG & STATE
+// ──────────────────────────────────────────────
+const API = '';   // empty = same origin; set to 'http://localhost:5000' if serving separately
+const TAX = 0.0825;
+
+let state = {
+  token: localStorage.getItem('folio_token'),
+  user:  JSON.parse(localStorage.getItem('folio_user') || 'null'),
+  cart:  [],          // [{book_id, qty, book (cached)}]
+  appliedDiscount: null,
+  activeGenre: 'all',
+  allBooks: [],
+};
+
+// ──────────────────────────────────────────────
+//  API HELPERS
+// ──────────────────────────────────────────────
+async function api(method, path, body) {
+  const opts = {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+  };
+  if (state.token) opts.headers['Authorization'] = 'Bearer ' + state.token;
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(API + path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+const GET    = (p)       => api('GET',    p);
+const POST   = (p, b)    => api('POST',   p, b);
+const PUT    = (p, b)    => api('PUT',    p, b);
+const DELETE = (p)       => api('DELETE', p);
+
+// ──────────────────────────────────────────────
+//  NAVIGATION
+// ──────────────────────────────────────────────
+async function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById(name + '-page').classList.add('active');
+  window.scrollTo(0, 0);
+  if (name === 'home')  await loadFeatured();
+  if (name === 'shop')  await loadShop();
+  if (name === 'cart')  renderCart();
+  if (name === 'admin') {
+    if (!state.user || state.user.role !== 'admin') {
+      toast('Admin access required. Sign in as admin@folio.com / admin123');
+      showPage('auth'); return;
+    }
+    await loadAdmin();
+  }
+}
+
+// ──────────────────────────────────────────────
+//  AUTH
+// ──────────────────────────────────────────────
+function updateNav() {
+  const nav = document.getElementById('user-nav');
+  if (state.user) {
+    nav.innerHTML = `
+      <span style="font-size:0.82rem;color:rgba(245,240,232,0.7)">Hi, ${state.user.name.split(' ')[0]}</span>
+      ${state.user.role === 'admin' ? `<button class="nav-btn" onclick="showPage('admin')">⚙️ Admin</button>` : ''}
+      <button class="nav-btn" onclick="logout()">Sign Out</button>`;
+  } else {
+    nav.innerHTML = `<button class="nav-btn" onclick="showPage('auth')">Sign In</button>`;
+  }
+}
+
+function setUser(token, user) {
+  state.token = token; state.user = user;
+  localStorage.setItem('folio_token', token);
+  localStorage.setItem('folio_user', JSON.stringify(user));
+  updateNav();
+}
+
+function logout() {
+  state.token = null; state.user = null;
+  localStorage.removeItem('folio_token');
+  localStorage.removeItem('folio_user');
+  updateNav(); toast('Signed out.'); showPage('home');
+}
+
+function toggleAuth(mode) {
+  document.getElementById('auth-login').style.display    = mode === 'login'    ? 'block' : 'none';
+  document.getElementById('auth-register').style.display = mode === 'register' ? 'block' : 'none';
+}
+
+async function doLogin() {
+  const btn = document.getElementById('login-btn');
+  const err = document.getElementById('login-error');
+  err.style.display = 'none';
+  btn.innerHTML = '<span class="spinner"></span>Signing in…'; btn.disabled = true;
+  try {
+    const { token, user } = await POST('/api/auth/login', {
+      email:    document.getElementById('login-email').value.trim(),
+      password: document.getElementById('login-pass').value,
+    });
+    setUser(token, user);
+    toast(`Welcome back, ${user.name.split(' ')[0]}!`);
+    showPage('shop');
+  } catch (e) {
+    err.textContent = e.message; err.style.display = 'block';
+  } finally { btn.innerHTML = 'Sign In'; btn.disabled = false; }
+}
+
+async function doRegister() {
+  const btn = document.getElementById('reg-btn');
+  const err = document.getElementById('reg-error');
+  err.style.display = 'none';
+  btn.innerHTML = '<span class="spinner"></span>Creating…'; btn.disabled = true;
+  try {
+    const { token, user } = await POST('/api/auth/register', {
+      name:     document.getElementById('reg-name').value.trim(),
+      email:    document.getElementById('reg-email').value.trim(),
+      password: document.getElementById('reg-pass').value,
+    });
+    setUser(token, user);
+    toast(`Welcome, ${user.name.split(' ')[0]}!`);
+    showPage('shop');
+  } catch (e) {
+    err.textContent = e.message; err.style.display = 'block';
+  } finally { btn.innerHTML = 'Create Account'; btn.disabled = false; }
+}
+
+function quickLogin() {
+  document.getElementById('login-email').value = 'admin@folio.com';
+  document.getElementById('login-pass').value  = 'admin123';
+  doLogin();
+}
+
+// ──────────────────────────────────────────────
+//  BOOKS
+// ──────────────────────────────────────────────
+function getEP(b) { return b.sale && b.sale_price ? b.sale_price : b.price; }
+
+function bookCard(b) {
+  const ep = getEP(b), oos = b.qty === 0;
+  return `<div class="book-card">
+    <div class="book-cover" style="background:${b.color}">
+      <span>${b.emoji}</span>
+      ${b.sale ? '<span class="sale-badge">Sale</span>' : ''}
+      ${oos ? '<span class="out-badge">Sold Out</span>' : ''}
+    </div>
+    <div class="book-info">
+      <div class="book-title">${b.title}</div>
+      <div class="book-author">${b.author}</div>
+      <div style="display:flex;align-items:baseline;gap:0.3rem;">
+        <span class="book-price${b.sale ? ' sale' : ''}">$${ep.toFixed(2)}</span>
+        ${b.sale ? `<span class="book-orig-price">$${b.price.toFixed(2)}</span>` : ''}
+      </div>
+      <div class="book-qty">${oos ? 'Out of stock' : `${b.qty} in stock`}</div>
+      <button class="add-btn" ${oos ? 'disabled' : ''} onclick="addToCart(${b.id})">
+        ${oos ? 'Out of Stock' : 'Add to Cart'}
+      </button>
+    </div>
+  </div>`;
+}
+
+async function loadFeatured() {
+  const grid = document.getElementById('featured-grid');
+  try {
+    const books = await GET('/api/books?sort=availability');
+    const featured = books.filter(b => b.qty > 0).sort((a,b) => (b.sale ? 1 : 0) - (a.sale ? 1 : 0)).slice(0, 6);
+    grid.innerHTML = featured.map(bookCard).join('');
+  } catch { grid.innerHTML = '<p style="color:var(--danger)">Failed to load books.</p>'; }
+}
+
+async function loadShop() {
+  await buildGenreFilters();
+  renderShop();
+}
+
+async function buildGenreFilters() {
+  try {
+    const genres = await GET('/api/books/genres');
+    const container = document.getElementById('genre-filters');
+    container.innerHTML = `<span class="filter-label">Genre:</span>
+      <button class="filter-btn ${state.activeGenre === 'all' ? 'active' : ''}" onclick="setGenre('all',this)">All</button>
+      ${genres.map(g => `<button class="filter-btn ${state.activeGenre === g ? 'active' : ''}" onclick="setGenre('${g}',this)">${g}</button>`).join('')}`;
+  } catch {}
+}
+
+function setGenre(g, btn) {
+  state.activeGenre = g;
+  document.querySelectorAll('#genre-filters .filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderShop();
+}
+
+async function renderShop() {
+  const q    = document.getElementById('shop-search')?.value || '';
+  const sort = document.getElementById('shop-sort')?.value || '';
+  const grid = document.getElementById('shop-grid');
+  const noR  = document.getElementById('no-results');
+  grid.innerHTML = '<p style="color:var(--muted);padding:1rem 0">Loading…</p>';
+  try {
+    let url = '/api/books?';
+    if (q)    url += `q=${encodeURIComponent(q)}&`;
+    if (sort) url += `sort=${sort}&`;
+    if (state.activeGenre !== 'all') url += `genre=${encodeURIComponent(state.activeGenre)}`;
+    const books = await GET(url);
+    if (!books.length) { grid.innerHTML = ''; noR.style.display = 'block'; }
+    else { grid.innerHTML = books.map(bookCard).join(''); noR.style.display = 'none'; }
+  } catch { grid.innerHTML = '<p style="color:var(--danger)">Failed to load books.</p>'; }
+}
+
+function heroSearch() {
+  const q = document.getElementById('hero-search').value;
+  const s = document.getElementById('hero-sort').value;
+  showPage('shop');
+  setTimeout(() => {
+    if (q) document.getElementById('shop-search').value = q;
+    if (s) document.getElementById('shop-sort').value   = s;
+    renderShop();
+  }, 60);
+}
+
+// ──────────────────────────────────────────────
+//  CART  (client-side; sent to server on checkout)
+// ──────────────────────────────────────────────
+function addToCart(bookId) {
+  // Look up cached book from the DOM books
+  fetch(API + '/api/books/' + bookId)
+    .then(r => r.json())
+    .then(book => {
+      if (book.qty === 0) return;
+      const ex = state.cart.find(i => i.book_id === bookId);
+      if (ex) {
+        if (ex.qty >= book.qty) { toast('No more stock!'); return; }
+        ex.qty++;
+      } else {
+        state.cart.push({ book_id: bookId, qty: 1, book });
+      }
+      updateCartCount();
+      toast(`"${book.title}" added to cart!`);
+    });
+}
+
+function updateCartCount() {
+  document.getElementById('cart-count').textContent = state.cart.reduce((s,i) => s + i.qty, 0);
+}
+
+function getEP_cart(item) {
+  const b = item.book;
+  return b.sale && b.sale_price ? b.sale_price : b.price;
+}
+
+function renderCart() {
+  const body = document.getElementById('cart-body');
+  if (!state.cart.length) {
+    body.innerHTML = `<div class="empty-cart"><div class="icon">🛒</div><h3>Your cart is empty</h3><p>Browse our collection and add some books!</p><br><button class="btn-primary" onclick="showPage('shop')" style="padding:0.75rem 2rem">Browse Books</button></div>`;
+    return;
+  }
+  const subtotal = state.cart.reduce((s,i) => s + getEP_cart(i) * i.qty, 0);
+  const { discountAmt } = calcDiscount(subtotal);
+  const taxable = Math.max(0, subtotal - discountAmt);
+  const tax = taxable * TAX, total = taxable + tax;
+
+  body.innerHTML = `
+    <table class="cart-table">
+      <thead><tr><th>Book</th><th>Price</th><th>Qty</th><th>Total</th><th></th></tr></thead>
+      <tbody>${state.cart.map(i => {
+        const ep = getEP_cart(i), lt = ep * i.qty;
+        return `<tr>
+          <td><div class="cart-item-title">${i.book.title}</div><div class="cart-item-author">${i.book.author}</div></td>
+          <td>$${ep.toFixed(2)}${i.book.sale ? ` <span style="font-size:0.75rem;color:var(--muted);text-decoration:line-through">$${i.book.price.toFixed(2)}</span>` : ''}</td>
+          <td><div class="qty-ctrl"><button class="qty-btn" onclick="changeQty(${i.book_id},-1)">−</button><span>${i.qty}</span><button class="qty-btn" onclick="changeQty(${i.book_id},1)">+</button></div></td>
+          <td><strong>$${lt.toFixed(2)}</strong></td>
+          <td><button class="remove-btn" onclick="removeFromCart(${i.book_id})">✕</button></td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table>
+    <div style="display:flex;justify-content:flex-end;">
+      <div class="cart-summary">
+        <div class="summary-row"><span>Subtotal</span><span>$${subtotal.toFixed(2)}</span></div>
+        <div class="discount-row">
+          <input type="text" id="discount-input" placeholder="Discount code" value="${state.appliedDiscount?.code || ''}" style="text-transform:uppercase">
+          <button onclick="applyDiscount()">Apply</button>
+        </div>
+        <div class="discount-msg" id="discount-msg"></div>
+        ${discountAmt > 0 ? `<div class="summary-row" style="color:var(--forest)"><span>Discount</span><span>−$${discountAmt.toFixed(2)}</span></div>` : ''}
+        <div class="summary-row"><span>Tax (8.25%)</span><span>$${tax.toFixed(2)}</span></div>
+        <div class="summary-row total"><span>Total</span><span>$${total.toFixed(2)}</span></div>
+        <button class="checkout-btn" onclick="placeOrder()">Place Order →</button>
+      </div>
+    </div>`;
+}
+
+function calcDiscount(subtotal) {
+  if (!state.appliedDiscount) return { discountAmt: 0 };
+  const d = state.appliedDiscount;
+  const discountAmt = d.type === 'percent' ? subtotal * (d.value / 100) : Math.min(d.value, subtotal);
+  return { discountAmt };
+}
+
+async function applyDiscount() {
+  const code = document.getElementById('discount-input').value.trim().toUpperCase();
+  const msg  = document.getElementById('discount-msg');
+  try {
+    const disc = await POST('/api/discounts/validate', { code });
+    state.appliedDiscount = disc;
+    msg.textContent = `Applied: ${disc.type === 'percent' ? disc.value + '% off' : '$' + disc.value + ' off'}`;
+    msg.className = 'discount-msg ok';
+  } catch (e) {
+    state.appliedDiscount = null;
+    msg.textContent = e.message;
+    msg.className = 'discount-msg err';
+  }
+  renderCart();
+}
+
+function changeQty(bookId, delta) {
+  const item = state.cart.find(i => i.book_id === bookId);
+  if (!item) return;
+  item.qty += delta;
+  if (item.qty <= 0) state.cart = state.cart.filter(i => i.book_id !== bookId);
+  else if (item.qty > item.book.qty) { item.qty = item.book.qty; toast('Max stock reached.'); }
+  updateCartCount(); renderCart();
+}
+
+function removeFromCart(bookId) {
+  state.cart = state.cart.filter(i => i.book_id !== bookId);
+  updateCartCount(); renderCart();
+}
+
+async function placeOrder() {
+  if (!state.user) { toast('Please sign in to place an order.'); showPage('auth'); return; }
+  try {
+    const order = await POST('/api/orders', {
+      items: state.cart.map(i => ({ book_id: i.book_id, qty: i.qty })),
+      discount_code: state.appliedDiscount?.code || '',
+    });
+    document.getElementById('success-details').innerHTML = `
+      <div><strong>Order #${order.id}</strong></div>
+      <div>Date: ${order.date}</div>
+      <div>Items: ${order.items.map(i => `${i.title} ×${i.qty}`).join(', ')}</div>
+      <div style="margin-top:0.5rem;font-weight:600">Total: $${order.total.toFixed(2)}</div>`;
+    state.cart = []; state.appliedDiscount = null; updateCartCount();
+    showPage('order-success');
+  } catch (e) { toast('Order failed: ' + e.message); }
+}
+
+// ──────────────────────────────────────────────
+//  ADMIN
+// ──────────────────────────────────────────────
+async function loadAdmin() {
+  await Promise.all([loadAdminBooks(), loadAdminDiscounts(), loadAdminUsers(), loadAdminOrders()]);
+}
+
+function setAdminTab(name, btn) {
+  document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('active')); btn.classList.add('active');
+  document.querySelectorAll('.admin-section').forEach(s => s.classList.remove('active'));
+  document.getElementById('admin-' + name).classList.add('active');
+}
+
+// Books
+let _adminBooks = [];
+async function loadAdminBooks() {
+  _adminBooks = await GET('/api/books');
+  renderAdminBooks('');
+}
+function renderAdminBooks(q) {
+  const books = q ? _adminBooks.filter(b => b.title.toLowerCase().includes(q.toLowerCase()) || b.author.toLowerCase().includes(q.toLowerCase())) : _adminBooks;
+  document.getElementById('admin-books-body').innerHTML = books.map(b => `<tr>
+    <td><div style="width:36px;height:36px;border-radius:4px;background:${b.color};display:flex;align-items:center;justify-content:center;font-size:1.2rem">${b.emoji}</div></td>
+    <td><strong>${b.title}</strong><br><span style="color:var(--muted);font-size:0.8rem">${b.author}</span></td>
+    <td>${b.genre}</td><td>$${b.price.toFixed(2)}</td>
+    <td><span class="tag ${b.qty === 0 ? 'tag-red' : b.qty < 10 ? 'tag-orange' : 'tag-green'}">${b.qty}</span></td>
+    <td>${b.sale ? `<span class="tag tag-orange">$${b.sale_price?.toFixed(2)}</span>` : '—'}</td>
+    <td><button class="btn-edit" onclick="openBookModal(${b.id})">Edit</button><button class="btn-danger" onclick="deleteBook(${b.id})">Delete</button></td>
+  </tr>`).join('');
+}
+
+function openBookModal(id) {
+  const b = id ? _adminBooks.find(b => b.id === id) : null;
+  document.getElementById('book-modal-title').textContent = b ? 'Edit Book' : 'Add Book';
+  document.getElementById('book-modal-id').value          = b ? b.id : '';
+  document.getElementById('bm-title').value      = b?.title  || '';
+  document.getElementById('bm-author').value     = b?.author || '';
+  document.getElementById('bm-genre').value      = b?.genre  || '';
+  document.getElementById('bm-price').value      = b?.price  || '';
+  document.getElementById('bm-qty').value        = b?.qty    ?? '';
+  document.getElementById('bm-emoji').value      = b?.emoji  || '📖';
+  document.getElementById('bm-color').value      = b?.color  || '#2d4a3e';
+  document.getElementById('bm-sale').checked     = b?.sale   || false;
+  document.getElementById('bm-sale-price').value = b?.sale_price || '';
+  document.getElementById('book-modal').classList.add('open');
+}
+
+async function saveBook() {
+  const id   = document.getElementById('book-modal-id').value;
+  const data = {
+    title: document.getElementById('bm-title').value.trim(),
+    author: document.getElementById('bm-author').value.trim(),
+    genre: document.getElementById('bm-genre').value.trim(),
+    price: parseFloat(document.getElementById('bm-price').value) || 0,
+    qty:   parseInt(document.getElementById('bm-qty').value)   || 0,
+    emoji: document.getElementById('bm-emoji').value || '📖',
+    color: document.getElementById('bm-color').value,
+    sale:  document.getElementById('bm-sale').checked,
+    sale_price: parseFloat(document.getElementById('bm-sale-price').value) || null,
+  };
+  if (!data.title || !data.author) { toast('Title and author required.'); return; }
+  try {
+    if (id) await PUT(`/api/books/${id}`, data);
+    else    await POST('/api/books', data);
+    closeModal('book-modal'); await loadAdminBooks(); toast('Book saved!');
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function deleteBook(id) {
+  if (!confirm('Delete this book?')) return;
+  try {
+    await DELETE(`/api/books/${id}`);
+    state.cart = state.cart.filter(i => i.book_id !== id); updateCartCount();
+    await loadAdminBooks(); toast('Book deleted.');
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+// Discounts
+let _discounts = [];
+async function loadAdminDiscounts() {
+  _discounts = await GET('/api/discounts');
+  renderAdminDiscounts();
+}
+function renderAdminDiscounts() {
+  document.getElementById('admin-discounts-body').innerHTML = _discounts.map(d => `<tr>
+    <td><code style="background:var(--parchment);padding:0.2rem 0.5rem;border-radius:3px;font-weight:700">${d.code}</code></td>
+    <td>${d.type === 'percent' ? 'Percent' : 'Fixed'}</td>
+    <td>${d.type === 'percent' ? d.value + '%' : '$' + d.value.toFixed(2)}</td>
+    <td><span class="tag ${d.active ? 'tag-green' : 'tag-red'}">${d.active ? 'Active' : 'Inactive'}</span></td>
+    <td><button class="btn-edit" onclick="openDiscountModal(${d.id})">Edit</button><button class="btn-danger" onclick="deleteDiscount(${d.id})">Delete</button></td>
+  </tr>`).join('');
+}
+
+function openDiscountModal(id) {
+  const d = id ? _discounts.find(d => d.id === id) : null;
+  document.getElementById('discount-modal-title').textContent = d ? 'Edit Code' : 'Add Code';
+  document.getElementById('dm-id').value     = d?.id    || '';
+  document.getElementById('dm-code').value   = d?.code  || '';
+  document.getElementById('dm-type').value   = d?.type  || 'percent';
+  document.getElementById('dm-value').value  = d?.value || '';
+  document.getElementById('dm-active').checked = d ? !!d.active : true;
+  document.getElementById('discount-modal').classList.add('open');
+}
+
+async function saveDiscount() {
+  const id   = document.getElementById('dm-id').value;
+  const code = document.getElementById('dm-code').value.trim().toUpperCase();
+  if (!code) { toast('Code required.'); return; }
+  const data = { code, type: document.getElementById('dm-type').value, value: parseFloat(document.getElementById('dm-value').value) || 0, active: document.getElementById('dm-active').checked };
+  try {
+    if (id) await PUT(`/api/discounts/${id}`, data);
+    else    await POST('/api/discounts', data);
+    closeModal('discount-modal'); await loadAdminDiscounts(); toast('Code saved!');
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function deleteDiscount(id) {
+  if (!confirm('Delete this code?')) return;
+  try { await DELETE(`/api/discounts/${id}`); await loadAdminDiscounts(); toast('Deleted.'); }
+  catch (e) { toast('Error: ' + e.message); }
+}
+
+// Users
+async function loadAdminUsers() {
+  const users = await GET('/api/users');
+  document.getElementById('admin-users-body').innerHTML = users.map(u => `<tr>
+    <td><strong>${u.name}</strong></td><td>${u.email}</td>
+    <td><span class="tag ${u.role === 'admin' ? 'tag-blue' : 'tag-green'}">${u.role}</span></td>
+    <td>${u.joined}</td>
+    <td>${u.role !== 'admin' ? `<button class="btn-danger" onclick="deleteUser(${u.id})">Delete</button>` : '<span style="color:var(--muted);font-size:0.8rem">Protected</span>'}</td>
+  </tr>`).join('');
+}
+
+async function deleteUser(id) {
+  if (!confirm('Delete this user?')) return;
+  try { await DELETE(`/api/users/${id}`); await loadAdminUsers(); toast('User deleted.'); }
+  catch (e) { toast('Error: ' + e.message); }
+}
+
+// Orders
+async function loadAdminOrders() {
+  const sort   = document.getElementById('order-sort-select')?.value || 'date_desc';
+  const orders = await GET(`/api/orders?sort=${sort}`);
+  document.getElementById('admin-orders-body').innerHTML = orders.map(o => `<tr>
+    <td><strong>#${o.id}</strong></td><td>${o.customer_name}</td><td>${o.date}</td>
+    <td style="font-size:0.82rem;max-width:200px">${o.items.map(i => `${i.title} ×${i.qty}`).join(', ')}</td>
+    <td><strong>$${o.total.toFixed(2)}</strong></td>
+    <td><span class="tag ${o.status === 'Delivered' ? 'tag-green' : o.status === 'Shipped' ? 'tag-blue' : 'tag-orange'}">${o.status}</span></td>
+  </tr>`).join('');
+}
+
+// ──────────────────────────────────────────────
+//  UTILS
+// ──────────────────────────────────────────────
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); }));
+
+let _toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(_toastTimer); _toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+// ──────────────────────────────────────────────
+//  INIT
+// ──────────────────────────────────────────────
+updateNav();
+loadFeatured();
+
+// Restore session check
+if (state.token) {
+  fetch(API + '/api/auth/me', { headers: { Authorization: 'Bearer ' + state.token } })
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(({ user }) => { state.user = user; localStorage.setItem('folio_user', JSON.stringify(user)); updateNav(); })
+    .catch(() => { state.token = null; state.user = null; localStorage.clear(); updateNav(); });
+}
+</script>
+</body>
+</html>
