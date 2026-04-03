@@ -1,17 +1,22 @@
 """
 Folio & Co. — Bookstore Backend
-Flask + SQLite REST API
+Flask + MySQL REST API
 
-Run:  python app.py
-API:  http://localhost:5000
+Setup:
+  1. Open MySQL Workbench and run folio_bookstore.sql  (creates DB + all seed data)
+  2. Fill in your MySQL credentials in the DB_CONFIG block below
+  3. pip install -r requirements.txt
+  4. python app.py
+  5. Open http://localhost:5000
 """
 
-import sqlite3
 import hashlib
 import os
-import json
-from datetime import datetime, date
+from datetime import date
 from functools import wraps
+
+import mysql.connector
+from mysql.connector import pooling
 from flask import Flask, request, jsonify, g, send_from_directory
 from flask_cors import CORS
 
@@ -19,23 +24,41 @@ app = Flask(__name__, static_folder="static", static_url_path="")
 CORS(app)
 
 # ──────────────────────────────────────────────
-#  CONFIG
+#  CONFIG  ← edit these to match your MySQL setup
 # ──────────────────────────────────────────────
-DATABASE = "bookstore.db"
+DB_CONFIG = {
+    "host":     "localhost",
+    "port":     3306,
+    "user":     "root",           # your MySQL username
+    "password": "your_password",  # your MySQL password
+    "database": "folio_bookstore",
+}
+
 TAX_RATE = 0.0825
-SECRET    = "change-me-in-production"   # used for simple session tokens
+SECRET   = "change-me-in-production"  # used to sign session tokens
+
+# Connection pool — reuses connections instead of opening a new one per request
+_pool = None
+
+def get_pool():
+    global _pool
+    if _pool is None:
+        _pool = pooling.MySQLConnectionPool(
+            pool_name="folio_pool",
+            pool_size=5,
+            **DB_CONFIG,
+        )
+    return _pool
 
 
 # ──────────────────────────────────────────────
 #  DATABASE HELPERS
 # ──────────────────────────────────────────────
 def get_db():
-    """Return a per-request database connection."""
+    """Return a per-request MySQL connection from the pool."""
     db = getattr(g, "_database", None)
     if db is None:
-        db = g._database = sqlite3.connect(DATABASE)
-        db.row_factory = sqlite3.Row          # rows behave like dicts
-        db.execute("PRAGMA foreign_keys = ON")
+        db = g._database = get_pool().get_connection()
     return db
 
 
@@ -47,161 +70,32 @@ def close_db(exception):
 
 
 def query(sql, args=(), one=False):
-    cur = get_db().execute(sql, args)
-    rv  = cur.fetchall()
-    return (rv[0] if rv else None) if one else rv
+    """Run a SELECT and return rows as dicts."""
+    cur = get_db().cursor(dictionary=True)
+    cur.execute(sql, args)
+    rows = cur.fetchall()
+    cur.close()
+    return (rows[0] if rows else None) if one else rows
 
 
 def execute(sql, args=()):
+    """Run an INSERT / UPDATE / DELETE and return lastrowid."""
     db  = get_db()
-    cur = db.execute(sql, args)
+    cur = db.cursor()
+    cur.execute(sql, args)
     db.commit()
-    return cur.lastrowid
-
-
-def row_to_dict(row):
-    return dict(row) if row else None
+    lid = cur.lastrowid
+    cur.close()
+    return lid
 
 
 # ──────────────────────────────────────────────
-#  SCHEMA & SEED DATA
+#  AUTH HELPERS
 # ──────────────────────────────────────────────
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    name      TEXT    NOT NULL,
-    email     TEXT    NOT NULL UNIQUE,
-    password  TEXT    NOT NULL,          -- sha256 hex
-    role      TEXT    NOT NULL DEFAULT 'customer',
-    joined    TEXT    NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS books (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    title      TEXT    NOT NULL,
-    author     TEXT    NOT NULL,
-    genre      TEXT    NOT NULL,
-    price      REAL    NOT NULL,
-    qty        INTEGER NOT NULL DEFAULT 0,
-    emoji      TEXT    NOT NULL DEFAULT '📖',
-    color      TEXT    NOT NULL DEFAULT '#2d4a3e',
-    sale       INTEGER NOT NULL DEFAULT 0,   -- boolean
-    sale_price REAL
-);
-
-CREATE TABLE IF NOT EXISTS discounts (
-    id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    code   TEXT    NOT NULL UNIQUE,
-    type   TEXT    NOT NULL,   -- 'percent' | 'fixed'
-    value  REAL    NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS orders (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id       INTEGER NOT NULL REFERENCES users(id),
-    customer_name TEXT    NOT NULL,
-    date          TEXT    NOT NULL,
-    total         REAL    NOT NULL,
-    status        TEXT    NOT NULL DEFAULT 'Processing'
-);
-
-CREATE TABLE IF NOT EXISTS order_items (
-    id       INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL REFERENCES orders(id),
-    title    TEXT    NOT NULL,
-    qty      INTEGER NOT NULL,
-    price    REAL    NOT NULL
-);
-"""
-
-SEED_BOOKS = [
-    ("The Midnight Library",    "Matt Haig",             "Fiction",    16.99, 42, "🌙", "#1a3a5c", 0, None),
-    ("Atomic Habits",           "James Clear",           "Self-Help",  18.00, 30, "⚛️", "#2d4a3e", 0, None),
-    ("Dune",                    "Frank Herbert",         "Sci-Fi",     14.99, 18, "🏜️", "#8b6914", 1, 10.99),
-    ("The Name of the Wind",    "Patrick Rothfuss",      "Fantasy",    15.99, 12, "🎶", "#4a2d6b", 0, None),
-    ("Gone Girl",               "Gillian Flynn",         "Mystery",    13.99,  0, "🔪", "#5c1a1a", 0, None),
-    ("Sapiens",                 "Yuval Noah Harari",     "History",    19.99, 25, "🦴", "#3d3d2d", 1, 14.99),
-    ("The Great Gatsby",        "F. Scott Fitzgerald",   "Classic",     9.99, 55, "🥂", "#1a4a3a", 0, None),
-    ("Educated",                "Tara Westover",         "Memoir",     17.50,  8, "📚", "#4a3d2d", 0, None),
-    ("Project Hail Mary",       "Andy Weir",             "Sci-Fi",     16.00, 20, "🚀", "#1a2a4a", 0, None),
-    ("Normal People",           "Sally Rooney",          "Fiction",    14.50, 33, "💬", "#4a2d4a", 1, 11.99),
-    ("The Alchemist",           "Paulo Coelho",          "Fiction",    12.99, 60, "✨", "#5c4a14", 0, None),
-    ("Thinking Fast and Slow",  "Daniel Kahneman",       "Psychology", 20.00, 14, "🧠", "#2d3d4a", 0, None),
-]
-
-SEED_DISCOUNTS = [
-    ("WELCOME10", "percent", 10, 1),
-    ("SAVE5",     "fixed",    5, 1),
-    ("SUMMER25",  "percent", 25, 0),
-]
-
-
 def hash_pw(password: str) -> str:
     return hashlib.sha256(password.encode()).hexdigest()
 
 
-def init_db():
-    """Create tables and insert seed data if the DB is empty."""
-    db = sqlite3.connect(DATABASE)
-    db.row_factory = sqlite3.Row
-    db.executescript(SCHEMA)
-    db.commit()
-
-    # Only seed if tables are empty
-    if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-        db.execute(
-            "INSERT INTO users (name, email, password, role, joined) VALUES (?,?,?,?,?)",
-            ("Admin User", "admin@folio.com", hash_pw("admin123"), "admin", "2024-01-15"),
-        )
-        db.execute(
-            "INSERT INTO users (name, email, password, role, joined) VALUES (?,?,?,?,?)",
-            ("Jane Reader", "jane@example.com", hash_pw("pass123"), "customer", "2025-03-10"),
-        )
-        db.execute(
-            "INSERT INTO users (name, email, password, role, joined) VALUES (?,?,?,?,?)",
-            ("Bob Books", "bob@example.com", hash_pw("pass123"), "customer", "2025-06-22"),
-        )
-
-    if db.execute("SELECT COUNT(*) FROM books").fetchone()[0] == 0:
-        db.executemany(
-            "INSERT INTO books (title, author, genre, price, qty, emoji, color, sale, sale_price) VALUES (?,?,?,?,?,?,?,?,?)",
-            SEED_BOOKS,
-        )
-
-    if db.execute("SELECT COUNT(*) FROM discounts").fetchone()[0] == 0:
-        db.executemany(
-            "INSERT INTO discounts (code, type, value, active) VALUES (?,?,?,?)",
-            SEED_DISCOUNTS,
-        )
-
-    # Seed a couple of sample orders
-    if db.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0:
-        oid1 = db.execute(
-            "INSERT INTO orders (user_id, customer_name, date, total, status) VALUES (?,?,?,?,?)",
-            (2, "Jane Reader", "2025-11-01", 43.77, "Delivered"),
-        ).lastrowid
-        db.executemany(
-            "INSERT INTO order_items (order_id, title, qty, price) VALUES (?,?,?,?)",
-            [(oid1, "Dune", 1, 10.99), (oid1, "Sapiens", 2, 14.99)],
-        )
-        oid2 = db.execute(
-            "INSERT INTO orders (user_id, customer_name, date, total, status) VALUES (?,?,?,?,?)",
-            (3, "Bob Books", "2025-12-14", 14.06, "Shipped"),
-        ).lastrowid
-        db.execute(
-            "INSERT INTO order_items (order_id, title, qty, price) VALUES (?,?,?,?)",
-            (oid2, "The Alchemist", 1, 12.99),
-        )
-
-    db.commit()
-    db.close()
-    print("✅  Database ready:", DATABASE)
-
-
-# ──────────────────────────────────────────────
-#  AUTH HELPERS  (simple token = user_id:hash)
-# ──────────────────────────────────────────────
 def make_token(user_id: int) -> str:
     sig = hashlib.sha256(f"{user_id}{SECRET}".encode()).hexdigest()[:16]
     return f"{user_id}:{sig}"
@@ -216,8 +110,7 @@ def verify_token(token: str):
         expected = hashlib.sha256(f"{uid}{SECRET}".encode()).hexdigest()[:16]
         if sig != expected:
             return None
-        row = query("SELECT * FROM users WHERE id = ?", (int(uid),), one=True)
-        return row_to_dict(row)
+        return query("SELECT * FROM users WHERE id = %s", (int(uid),), one=True)
     except Exception:
         return None
 
@@ -252,14 +145,13 @@ def admin_required(f):
 # ──────────────────────────────────────────────
 #  UTILITY
 # ──────────────────────────────────────────────
-def book_row(row) -> dict:
-    d = row_to_dict(row)
-    d["sale"] = bool(d["sale"])
-    return d
+def safe_user(u: dict) -> dict:
+    """Strip password before sending to client."""
+    return {k: v for k, v in u.items() if k != "password"}
 
 
 def effective_price(book: dict) -> float:
-    return book["sale_price"] if book["sale"] and book["sale_price"] else book["price"]
+    return float(book["sale_price"]) if book["sale"] and book["sale_price"] else float(book["price"])
 
 
 # ══════════════════════════════════════════════
@@ -267,7 +159,7 @@ def effective_price(book: dict) -> float:
 # ══════════════════════════════════════════════
 @app.route("/api/auth/register", methods=["POST"])
 def register():
-    data = request.get_json()
+    data  = request.get_json()
     name  = (data.get("name") or "").strip()
     email = (data.get("email") or "").strip().lower()
     pw    = data.get("password") or ""
@@ -276,15 +168,15 @@ def register():
         return jsonify({"error": "All fields required"}), 400
     if len(pw) < 6:
         return jsonify({"error": "Password must be at least 6 characters"}), 400
-    if query("SELECT id FROM users WHERE email = ?", (email,), one=True):
+    if query("SELECT id FROM users WHERE email = %s", (email,), one=True):
         return jsonify({"error": "Email already registered"}), 409
 
     uid = execute(
-        "INSERT INTO users (name, email, password, role, joined) VALUES (?,?,?,?,?)",
+        "INSERT INTO users (name, email, password, role, joined) VALUES (%s, %s, %s, %s, %s)",
         (name, email, hash_pw(pw), "customer", date.today().isoformat()),
     )
-    user = row_to_dict(query("SELECT * FROM users WHERE id = ?", (uid,), one=True))
-    return jsonify({"token": make_token(uid), "user": _safe_user(user)}), 201
+    user = query("SELECT * FROM users WHERE id = %s", (uid,), one=True)
+    return jsonify({"token": make_token(uid), "user": safe_user(user)}), 201
 
 
 @app.route("/api/auth/login", methods=["POST"])
@@ -292,67 +184,75 @@ def login():
     data  = request.get_json()
     email = (data.get("email") or "").strip().lower()
     pw    = data.get("password") or ""
-    user  = row_to_dict(query(
-        "SELECT * FROM users WHERE email = ? AND password = ?",
+    user  = query(
+        "SELECT * FROM users WHERE email = %s AND password = %s",
         (email, hash_pw(pw)), one=True,
-    ))
+    )
     if not user:
         return jsonify({"error": "Invalid email or password"}), 401
-    return jsonify({"token": make_token(user["id"]), "user": _safe_user(user)})
+    return jsonify({"token": make_token(user["id"]), "user": safe_user(user)})
 
 
 @app.route("/api/auth/me", methods=["GET"])
 @login_required
 def me(current_user):
-    return jsonify({"user": _safe_user(current_user)})
-
-
-def _safe_user(u: dict) -> dict:
-    return {k: v for k, v in u.items() if k != "password"}
+    return jsonify({"user": safe_user(current_user)})
 
 
 # ══════════════════════════════════════════════
-#  ROUTES — BOOKS  (public read, admin write)
+#  ROUTES — BOOKS
 # ══════════════════════════════════════════════
 @app.route("/api/books", methods=["GET"])
 def get_books():
-    q         = request.args.get("q", "").lower()
-    genre     = request.args.get("genre", "")
-    sort      = request.args.get("sort", "")
+    q     = request.args.get("q", "").strip()
+    genre = request.args.get("genre", "").strip()
+    sort  = request.args.get("sort", "")
 
-    rows  = query("SELECT * FROM books")
-    books = [book_row(r) for r in rows]
+    # Use a computed column so we can sort by effective (sale) price
+    sql  = """
+        SELECT *,
+               IF(sale = 1 AND sale_price IS NOT NULL, sale_price, price) AS effective_price
+        FROM books WHERE 1=1
+    """
+    args = []
 
     if q:
-        books = [b for b in books if q in b["title"].lower() or q in b["author"].lower() or q in b["genre"].lower()]
+        sql  += " AND (title LIKE %s OR author LIKE %s OR genre LIKE %s)"
+        like  = f"%{q}%"
+        args += [like, like, like]
     if genre and genre != "all":
-        books = [b for b in books if b["genre"] == genre]
+        sql  += " AND genre = %s"
+        args.append(genre)
 
-    if sort == "price_asc":
-        books.sort(key=lambda b: effective_price(b))
-    elif sort == "price_desc":
-        books.sort(key=lambda b: effective_price(b), reverse=True)
-    elif sort == "title":
-        books.sort(key=lambda b: b["title"].lower())
-    elif sort == "availability":
-        books.sort(key=lambda b: b["qty"], reverse=True)
+    sort_map = {
+        "price_asc":    "effective_price ASC",
+        "price_desc":   "effective_price DESC",
+        "title":        "title ASC",
+        "availability": "qty DESC",
+    }
+    if sort in sort_map:
+        sql += f" ORDER BY {sort_map[sort]}"
 
-    return jsonify(books)
+    rows = query(sql, args)
+    for r in rows:
+        r.pop("effective_price", None)
+        r["sale"] = bool(r["sale"])
+    return jsonify(rows)
 
 
 @app.route("/api/books/genres", methods=["GET"])
 def get_genres():
-    rows   = query("SELECT DISTINCT genre FROM books ORDER BY genre")
-    genres = [r["genre"] for r in rows]
-    return jsonify(genres)
+    rows = query("SELECT DISTINCT genre FROM books ORDER BY genre")
+    return jsonify([r["genre"] for r in rows])
 
 
 @app.route("/api/books/<int:book_id>", methods=["GET"])
 def get_book(book_id):
-    row = query("SELECT * FROM books WHERE id = ?", (book_id,), one=True)
+    row = query("SELECT * FROM books WHERE id = %s", (book_id,), one=True)
     if not row:
         return jsonify({"error": "Book not found"}), 404
-    return jsonify(book_row(row))
+    row["sale"] = bool(row["sale"])
+    return jsonify(row)
 
 
 @app.route("/api/books", methods=["POST"])
@@ -362,39 +262,48 @@ def create_book(current_user):
     if not d.get("title") or not d.get("author"):
         return jsonify({"error": "Title and author required"}), 400
     bid = execute(
-        "INSERT INTO books (title, author, genre, price, qty, emoji, color, sale, sale_price) VALUES (?,?,?,?,?,?,?,?,?)",
-        (d["title"], d["author"], d.get("genre",""), float(d.get("price",0)),
-         int(d.get("qty",0)), d.get("emoji","📖"), d.get("color","#2d4a3e"),
-         1 if d.get("sale") else 0, d.get("sale_price")),
+        "INSERT INTO books (title, author, genre, price, qty, emoji, color, sale, sale_price) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        (d["title"], d["author"], d.get("genre", ""), float(d.get("price", 0)),
+         int(d.get("qty", 0)), d.get("emoji", "📖"), d.get("color", "#2d4a3e"),
+         1 if d.get("sale") else 0, d.get("sale_price") or None),
     )
-    return jsonify(book_row(query("SELECT * FROM books WHERE id=?", (bid,), one=True))), 201
+    row = query("SELECT * FROM books WHERE id = %s", (bid,), one=True)
+    row["sale"] = bool(row["sale"])
+    return jsonify(row), 201
 
 
 @app.route("/api/books/<int:book_id>", methods=["PUT"])
 @admin_required
 def update_book(book_id, current_user):
-    row = query("SELECT * FROM books WHERE id=?", (book_id,), one=True)
+    row = query("SELECT * FROM books WHERE id = %s", (book_id,), one=True)
     if not row:
         return jsonify({"error": "Book not found"}), 404
     d = request.get_json()
     execute(
-        """UPDATE books SET title=?, author=?, genre=?, price=?, qty=?,
-           emoji=?, color=?, sale=?, sale_price=? WHERE id=?""",
-        (d.get("title", row["title"]), d.get("author", row["author"]),
-         d.get("genre", row["genre"]), float(d.get("price", row["price"])),
-         int(d.get("qty", row["qty"])), d.get("emoji", row["emoji"]),
-         d.get("color", row["color"]), 1 if d.get("sale") else 0,
-         d.get("sale_price"), book_id),
+        """UPDATE books SET title=%s, author=%s, genre=%s, price=%s,
+           qty=%s, emoji=%s, color=%s, sale=%s, sale_price=%s WHERE id=%s""",
+        (d.get("title",      row["title"]),
+         d.get("author",     row["author"]),
+         d.get("genre",      row["genre"]),
+         float(d.get("price", row["price"])),
+         int(d.get("qty",   row["qty"])),
+         d.get("emoji",      row["emoji"]),
+         d.get("color",      row["color"]),
+         1 if d.get("sale") else 0,
+         d.get("sale_price") or None,
+         book_id),
     )
-    return jsonify(book_row(query("SELECT * FROM books WHERE id=?", (book_id,), one=True)))
+    updated = query("SELECT * FROM books WHERE id = %s", (book_id,), one=True)
+    updated["sale"] = bool(updated["sale"])
+    return jsonify(updated)
 
 
 @app.route("/api/books/<int:book_id>", methods=["DELETE"])
 @admin_required
 def delete_book(book_id, current_user):
-    if not query("SELECT id FROM books WHERE id=?", (book_id,), one=True):
+    if not query("SELECT id FROM books WHERE id = %s", (book_id,), one=True):
         return jsonify({"error": "Book not found"}), 404
-    execute("DELETE FROM books WHERE id=?", (book_id,))
+    execute("DELETE FROM books WHERE id = %s", (book_id,))
     return jsonify({"message": "Book deleted"})
 
 
@@ -404,16 +313,16 @@ def delete_book(book_id, current_user):
 @app.route("/api/discounts/validate", methods=["POST"])
 def validate_discount():
     code = (request.get_json().get("code") or "").strip().upper()
-    row  = query("SELECT * FROM discounts WHERE code=? AND active=1", (code,), one=True)
+    row  = query("SELECT * FROM discounts WHERE code = %s AND active = 1", (code,), one=True)
     if not row:
         return jsonify({"error": "Invalid or inactive code"}), 404
-    return jsonify(row_to_dict(row))
+    return jsonify(row)
 
 
 @app.route("/api/discounts", methods=["GET"])
 @admin_required
 def get_discounts(current_user):
-    return jsonify([row_to_dict(r) for r in query("SELECT * FROM discounts")])
+    return jsonify(query("SELECT * FROM discounts"))
 
 
 @app.route("/api/discounts", methods=["POST"])
@@ -423,36 +332,40 @@ def create_discount(current_user):
     code = (d.get("code") or "").strip().upper()
     if not code:
         return jsonify({"error": "Code required"}), 400
-    if query("SELECT id FROM discounts WHERE code=?", (code,), one=True):
+    if query("SELECT id FROM discounts WHERE code = %s", (code,), one=True):
         return jsonify({"error": "Code already exists"}), 409
     did = execute(
-        "INSERT INTO discounts (code, type, value, active) VALUES (?,?,?,?)",
-        (code, d.get("type","percent"), float(d.get("value",0)), 1 if d.get("active", True) else 0),
+        "INSERT INTO discounts (code, type, value, active) VALUES (%s, %s, %s, %s)",
+        (code, d.get("type", "percent"), float(d.get("value", 0)),
+         1 if d.get("active", True) else 0),
     )
-    return jsonify(row_to_dict(query("SELECT * FROM discounts WHERE id=?", (did,), one=True))), 201
+    return jsonify(query("SELECT * FROM discounts WHERE id = %s", (did,), one=True)), 201
 
 
 @app.route("/api/discounts/<int:did>", methods=["PUT"])
 @admin_required
 def update_discount(did, current_user):
-    row = query("SELECT * FROM discounts WHERE id=?", (did,), one=True)
+    row = query("SELECT * FROM discounts WHERE id = %s", (did,), one=True)
     if not row:
         return jsonify({"error": "Not found"}), 404
     d = request.get_json()
     execute(
-        "UPDATE discounts SET code=?, type=?, value=?, active=? WHERE id=?",
-        ((d.get("code") or row["code"]).upper(), d.get("type", row["type"]),
-         float(d.get("value", row["value"])), 1 if d.get("active") else 0, did),
+        "UPDATE discounts SET code=%s, type=%s, value=%s, active=%s WHERE id=%s",
+        ((d.get("code") or row["code"]).upper(),
+         d.get("type",  row["type"]),
+         float(d.get("value", row["value"])),
+         1 if d.get("active") else 0,
+         did),
     )
-    return jsonify(row_to_dict(query("SELECT * FROM discounts WHERE id=?", (did,), one=True)))
+    return jsonify(query("SELECT * FROM discounts WHERE id = %s", (did,), one=True))
 
 
 @app.route("/api/discounts/<int:did>", methods=["DELETE"])
 @admin_required
 def delete_discount(did, current_user):
-    if not query("SELECT id FROM discounts WHERE id=?", (did,), one=True):
+    if not query("SELECT id FROM discounts WHERE id = %s", (did,), one=True):
         return jsonify({"error": "Not found"}), 404
-    execute("DELETE FROM discounts WHERE id=?", (did,))
+    execute("DELETE FROM discounts WHERE id = %s", (did,))
     return jsonify({"message": "Deleted"})
 
 
@@ -462,20 +375,18 @@ def delete_discount(did, current_user):
 @app.route("/api/orders", methods=["POST"])
 @login_required
 def place_order(current_user):
-    data  = request.get_json()
-    items = data.get("items", [])   # [{book_id, qty}, ...]
+    data          = request.get_json()
+    items         = data.get("items", [])
     discount_code = (data.get("discount_code") or "").strip().upper()
 
     if not items:
         return jsonify({"error": "Cart is empty"}), 400
 
-    # Validate stock & build line items
     line_items = []
     subtotal   = 0.0
-    db         = get_db()
 
     for item in items:
-        book = row_to_dict(query("SELECT * FROM books WHERE id=?", (item["book_id"],), one=True))
+        book = query("SELECT * FROM books WHERE id = %s", (item["book_id"],), one=True)
         if not book:
             return jsonify({"error": f"Book id {item['book_id']} not found"}), 404
         book["sale"] = bool(book["sale"])
@@ -489,7 +400,7 @@ def place_order(current_user):
     # Apply discount
     discount_amt = 0.0
     if discount_code:
-        disc = row_to_dict(query("SELECT * FROM discounts WHERE code=? AND active=1", (discount_code,), one=True))
+        disc = query("SELECT * FROM discounts WHERE code = %s AND active = 1", (discount_code,), one=True)
         if disc:
             if disc["type"] == "percent":
                 discount_amt = subtotal * (disc["value"] / 100)
@@ -500,71 +411,74 @@ def place_order(current_user):
     tax     = round(taxable * TAX_RATE, 2)
     total   = round(taxable + tax, 2)
 
-    # Persist order
     oid = execute(
-        "INSERT INTO orders (user_id, customer_name, date, total, status) VALUES (?,?,?,?,?)",
+        "INSERT INTO orders (user_id, customer_name, date, total, status) VALUES (%s,%s,%s,%s,%s)",
         (current_user["id"], current_user["name"], date.today().isoformat(), total, "Processing"),
     )
     for li in line_items:
         execute(
-            "INSERT INTO order_items (order_id, title, qty, price) VALUES (?,?,?,?)",
+            "INSERT INTO order_items (order_id, title, qty, price) VALUES (%s,%s,%s,%s)",
             (oid, li["title"], li["qty"], li["price"]),
         )
-        # Decrement stock
-        execute("UPDATE books SET qty = qty - ? WHERE id=?", (li["qty"], li["book_id"]))
+        execute("UPDATE books SET qty = qty - %s WHERE id = %s", (li["qty"], li["book_id"]))
 
-    order = _full_order(oid)
-    return jsonify(order), 201
+    return jsonify(full_order(oid)), 201
 
 
 @app.route("/api/orders", methods=["GET"])
 @admin_required
 def get_orders(current_user):
-    sort  = request.args.get("sort", "date_desc")
-    rows  = query("SELECT * FROM orders")
-    orders = [_full_order(r["id"]) for r in rows]
-
-    if sort == "date_desc":  orders.sort(key=lambda o: o["date"], reverse=True)
-    elif sort == "date_asc": orders.sort(key=lambda o: o["date"])
-    elif sort == "customer": orders.sort(key=lambda o: o["customer_name"].lower())
-    elif sort == "amount_desc": orders.sort(key=lambda o: o["total"], reverse=True)
-    elif sort == "amount_asc":  orders.sort(key=lambda o: o["total"])
-
-    return jsonify(orders)
+    sort     = request.args.get("sort", "date_desc")
+    sort_map = {
+        "date_desc":   "date DESC",
+        "date_asc":    "date ASC",
+        "customer":    "customer_name ASC",
+        "amount_desc": "total DESC",
+        "amount_asc":  "total ASC",
+    }
+    order_by = sort_map.get(sort, "date DESC")
+    rows = query(f"SELECT * FROM orders ORDER BY {order_by}")
+    return jsonify([full_order(r["id"]) for r in rows])
 
 
 @app.route("/api/orders/mine", methods=["GET"])
 @login_required
 def my_orders(current_user):
-    rows = query("SELECT * FROM orders WHERE user_id=? ORDER BY date DESC", (current_user["id"],))
-    return jsonify([_full_order(r["id"]) for r in rows])
+    rows = query(
+        "SELECT * FROM orders WHERE user_id = %s ORDER BY date DESC",
+        (current_user["id"],),
+    )
+    return jsonify([full_order(r["id"]) for r in rows])
 
 
-def _full_order(order_id: int) -> dict:
-    order = row_to_dict(query("SELECT * FROM orders WHERE id=?", (order_id,), one=True))
-    items = [row_to_dict(r) for r in query("SELECT * FROM order_items WHERE order_id=?", (order_id,))]
+def full_order(order_id: int) -> dict:
+    order = query("SELECT * FROM orders WHERE id = %s", (order_id,), one=True)
+    items = query("SELECT * FROM order_items WHERE order_id = %s", (order_id,))
     order["items"] = items
+    # Convert date to string if it's a date object
+    if hasattr(order.get("date"), "isoformat"):
+        order["date"] = order["date"].isoformat()
     return order
 
 
 # ══════════════════════════════════════════════
-#  ROUTES — USERS (admin)
+#  ROUTES — USERS
 # ══════════════════════════════════════════════
 @app.route("/api/users", methods=["GET"])
 @admin_required
 def get_users(current_user):
-    return jsonify([_safe_user(row_to_dict(r)) for r in query("SELECT * FROM users")])
+    return jsonify([safe_user(u) for u in query("SELECT * FROM users")])
 
 
 @app.route("/api/users/<int:uid>", methods=["DELETE"])
 @admin_required
 def delete_user(uid, current_user):
-    row = query("SELECT * FROM users WHERE id=?", (uid,), one=True)
+    row = query("SELECT * FROM users WHERE id = %s", (uid,), one=True)
     if not row:
         return jsonify({"error": "User not found"}), 404
     if row["role"] == "admin":
         return jsonify({"error": "Cannot delete admin"}), 403
-    execute("DELETE FROM users WHERE id=?", (uid,))
+    execute("DELETE FROM users WHERE id = %s", (uid,))
     return jsonify({"message": "User deleted"})
 
 
@@ -584,8 +498,8 @@ def serve_frontend(path):
 #  MAIN
 # ══════════════════════════════════════════════
 if __name__ == "__main__":
-    init_db()
     print("\n🔖  Folio & Co. Bookstore")
+    print("   Make sure MySQL is running and folio_bookstore.sql has been imported.")
     print("   API  →  http://localhost:5000/api")
     print("   App  →  http://localhost:5000\n")
     app.run(debug=True, port=5000)
