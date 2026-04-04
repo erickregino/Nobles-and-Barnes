@@ -13,15 +13,30 @@ Setup:
 import MySQLConnection
 import hashlib
 import os
-from datetime import date
+import decimal
+from datetime import date, datetime
 from functools import wraps
 
 import mysql.connector
 from mysql.connector import pooling
 from flask import Flask, request, jsonify, g, send_from_directory
+from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
 
+
+class MySQLJSONProvider(DefaultJSONProvider):
+    """Handle MySQL types that standard JSON can't serialize."""
+    def default(self, obj):
+        if isinstance(obj, decimal.Decimal):
+            return float(obj)
+        if isinstance(obj, (date, datetime)):
+            return obj.isoformat()
+        return super().default(obj)
+
+
 app = Flask(__name__, static_folder="static", static_url_path="")
+app.json_provider_class = MySQLJSONProvider
+app.json = MySQLJSONProvider(app)
 CORS(app)
 
 # ──────────────────────────────────────────────
@@ -70,7 +85,20 @@ def query(sql, args=(), one=False):
     cur.execute(sql, args)
     rows = cur.fetchall()
     cur.close()
-    return (rows[0] if rows else None) if one else rows
+    # Sanitize any bytes values that couldn't decode (e.g. broken emoji from dump)
+    clean = []
+    for row in rows:
+        clean_row = {}
+        for k, v in row.items():
+            if isinstance(v, (bytes, bytearray)):
+                try:
+                    clean_row[k] = v.decode("utf-8")
+                except Exception:
+                    clean_row[k] = v.decode("latin-1", errors="replace")
+            else:
+                clean_row[k] = v
+        clean.append(clean_row)
+    return (clean[0] if clean else None) if one else clean
 
 
 def execute(sql, args=()):
@@ -450,9 +478,6 @@ def full_order(order_id: int) -> dict:
     order = query("SELECT * FROM orders WHERE order_id = %s", (order_id,), one=True)
     items = query("SELECT * FROM order_items WHERE order_id = %s", (order_id,))
     order["items"] = items
-    # Convert date to string if it's a date object
-    if hasattr(order.get("order_date"), "isoformat"):
-        order["order_date"] = order["order_date"].isoformat()
     return order
 
 
