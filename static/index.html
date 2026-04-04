@@ -395,7 +395,7 @@ async function showPage(name) {
   if (name === 'shop')  await loadShop();
   if (name === 'cart')  renderCart();
   if (name === 'admin') {
-    if (!state.user || state.user.role !== 'admin') {
+    if (!state.user || state.user.user_role !== 'admin') {
       toast('Admin access required. Sign in as admin@folio.com / admin123');
       showPage('auth'); return;
     }
@@ -410,8 +410,8 @@ function updateNav() {
   const nav = document.getElementById('user-nav');
   if (state.user) {
     nav.innerHTML = `
-      <span style="font-size:0.82rem;color:rgba(245,240,232,0.7)">Hi, ${state.user.name.split(' ')[0]}</span>
-      ${state.user.role === 'admin' ? `<button class="nav-btn" onclick="showPage('admin')">⚙️ Admin</button>` : ''}
+      <span style="font-size:0.82rem;color:rgba(245,240,232,0.7)">Hi, ${state.user.user_name.split(' ')[0]}</span>
+      ${state.user.user_role === 'admin' ? `<button class="nav-btn" onclick="showPage('admin')">⚙️ Admin</button>` : ''}
       <button class="nav-btn" onclick="logout()">Sign Out</button>`;
   } else {
     nav.innerHTML = `<button class="nav-btn" onclick="showPage('auth')">Sign In</button>`;
@@ -448,7 +448,7 @@ async function doLogin() {
       password: document.getElementById('login-pass').value,
     });
     setUser(token, user);
-    toast(`Welcome back, ${user.name.split(' ')[0]}!`);
+    toast(`Welcome back, ${user.user_name.split(' ')[0]}!`);
     showPage('shop');
   } catch (e) {
     err.textContent = e.message; err.style.display = 'block';
@@ -467,7 +467,7 @@ async function doRegister() {
       password: document.getElementById('reg-pass').value,
     });
     setUser(token, user);
-    toast(`Welcome, ${user.name.split(' ')[0]}!`);
+    toast(`Welcome, ${user.user_name.split(' ')[0]}!`);
     showPage('shop');
   } catch (e) {
     err.textContent = e.message; err.style.display = 'block';
@@ -483,25 +483,25 @@ function quickLogin() {
 // ──────────────────────────────────────────────
 //  BOOKS
 // ──────────────────────────────────────────────
-function getEP(b) { return b.sale && b.sale_price ? b.sale_price : b.price; }
+function getEP(b) { return b.book_sale && b.book_sale_price ? b.book_sale_price : b.book_price; }
 
 function bookCard(b) {
-  const ep = getEP(b), oos = b.qty === 0;
+  const ep = getEP(b), oos = b.book_qty === 0;
   return `<div class="book-card">
-    <div class="book-cover" style="background:${b.color}">
-      <span>${b.emoji}</span>
-      ${b.sale ? '<span class="sale-badge">Sale</span>' : ''}
+    <div class="book-cover" style="background:${b.book_color}">
+      <span>${b.book_emoji}</span>
+      ${b.book_sale ? '<span class="sale-badge">Sale</span>' : ''}
       ${oos ? '<span class="out-badge">Sold Out</span>' : ''}
     </div>
     <div class="book-info">
-      <div class="book-title">${b.title}</div>
-      <div class="book-author">${b.author}</div>
+      <div class="book-title">${b.book_title}</div>
+      <div class="book-author">${b.book_author}</div>
       <div style="display:flex;align-items:baseline;gap:0.3rem;">
-        <span class="book-price${b.sale ? ' sale' : ''}">$${ep.toFixed(2)}</span>
-        ${b.sale ? `<span class="book-orig-price">$${b.price.toFixed(2)}</span>` : ''}
+        <span class="book-price${b.book_sale ? ' sale' : ''}">$${ep.toFixed(2)}</span>
+        ${b.book_sale ? `<span class="book-orig-price">$${b.book_price.toFixed(2)}</span>` : ''}
       </div>
-      <div class="book-qty">${oos ? 'Out of stock' : `${b.qty} in stock`}</div>
-      <button class="add-btn" ${oos ? 'disabled' : ''} onclick="addToCart(${b.id})">
+      <div class="book-qty">${oos ? 'Out of stock' : `${b.book_qty} in stock`}</div>
+      <button class="add-btn" ${oos ? 'disabled' : ''} onclick="addToCart(${b.book_id})">
         ${oos ? 'Out of Stock' : 'Add to Cart'}
       </button>
     </div>
@@ -512,7 +512,7 @@ async function loadFeatured() {
   const grid = document.getElementById('featured-grid');
   try {
     const books = await GET('/api/books?sort=availability');
-    const featured = books.filter(b => b.qty > 0).sort((a,b) => (b.sale ? 1 : 0) - (a.sale ? 1 : 0)).slice(0, 6);
+    const featured = books.filter(b => b.book_qty > 0).sort((a,b) => (b.book_sale ? 1 : 0) - (a.book_sale ? 1 : 0)).slice(0, 6);
     grid.innerHTML = featured.map(bookCard).join('');
   } catch { grid.innerHTML = '<p style="color:var(--danger)">Failed to load books.</p>'; }
 }
@@ -571,20 +571,19 @@ function heroSearch() {
 //  CART  (client-side; sent to server on checkout)
 // ──────────────────────────────────────────────
 function addToCart(bookId) {
-  // Look up cached book from the DOM books
   fetch(API + '/api/books/' + bookId)
     .then(r => r.json())
     .then(book => {
-      if (book.qty === 0) return;
+      if (book.book_qty === 0) return;
       const ex = state.cart.find(i => i.book_id === bookId);
       if (ex) {
-        if (ex.qty >= book.qty) { toast('No more stock!'); return; }
+        if (ex.qty >= book.book_qty) { toast('No more stock!'); return; }
         ex.qty++;
       } else {
         state.cart.push({ book_id: bookId, qty: 1, book });
       }
       updateCartCount();
-      toast(`"${book.title}" added to cart!`);
+      toast(`"${book.book_title}" added to cart!`);
     });
 }
 
@@ -594,7 +593,7 @@ function updateCartCount() {
 
 function getEP_cart(item) {
   const b = item.book;
-  return b.sale && b.sale_price ? b.sale_price : b.price;
+  return b.book_sale && b.book_sale_price ? b.book_sale_price : b.book_price;
 }
 
 function renderCart() {
@@ -614,8 +613,8 @@ function renderCart() {
       <tbody>${state.cart.map(i => {
         const ep = getEP_cart(i), lt = ep * i.qty;
         return `<tr>
-          <td><div class="cart-item-title">${i.book.title}</div><div class="cart-item-author">${i.book.author}</div></td>
-          <td>$${ep.toFixed(2)}${i.book.sale ? ` <span style="font-size:0.75rem;color:var(--muted);text-decoration:line-through">$${i.book.price.toFixed(2)}</span>` : ''}</td>
+          <td><div class="cart-item-title">${i.book.book_title}</div><div class="cart-item-author">${i.book.book_author}</div></td>
+          <td>$${ep.toFixed(2)}${i.book.book_sale ? ` <span style="font-size:0.75rem;color:var(--muted);text-decoration:line-through">$${i.book.book_price.toFixed(2)}</span>` : ''}</td>
           <td><div class="qty-ctrl"><button class="qty-btn" onclick="changeQty(${i.book_id},-1)">−</button><span>${i.qty}</span><button class="qty-btn" onclick="changeQty(${i.book_id},1)">+</button></div></td>
           <td><strong>$${lt.toFixed(2)}</strong></td>
           <td><button class="remove-btn" onclick="removeFromCart(${i.book_id})">✕</button></td>
@@ -626,7 +625,7 @@ function renderCart() {
       <div class="cart-summary">
         <div class="summary-row"><span>Subtotal</span><span>$${subtotal.toFixed(2)}</span></div>
         <div class="discount-row">
-          <input type="text" id="discount-input" placeholder="Discount code" value="${state.appliedDiscount?.code || ''}" style="text-transform:uppercase">
+          <input type="text" id="discount-input" placeholder="Discount code" value="${state.appliedDiscount?.discount_code || ''}" style="text-transform:uppercase">
           <button onclick="applyDiscount()">Apply</button>
         </div>
         <div class="discount-msg" id="discount-msg"></div>
@@ -641,7 +640,7 @@ function renderCart() {
 function calcDiscount(subtotal) {
   if (!state.appliedDiscount) return { discountAmt: 0 };
   const d = state.appliedDiscount;
-  const discountAmt = d.type === 'percent' ? subtotal * (d.value / 100) : Math.min(d.value, subtotal);
+  const discountAmt = d.discount_type === 'percent' ? subtotal * (d.discount_value / 100) : Math.min(d.discount_value, subtotal);
   return { discountAmt };
 }
 
@@ -651,7 +650,7 @@ async function applyDiscount() {
   try {
     const disc = await POST('/api/discounts/validate', { code });
     state.appliedDiscount = disc;
-    msg.textContent = `Applied: ${disc.type === 'percent' ? disc.value + '% off' : '$' + disc.value + ' off'}`;
+    msg.textContent = `Applied: ${disc.discount_type === 'percent' ? disc.discount_value + '% off' : '$' + disc.discount_value + ' off'}`;
     msg.className = 'discount-msg ok';
   } catch (e) {
     state.appliedDiscount = null;
@@ -666,7 +665,7 @@ function changeQty(bookId, delta) {
   if (!item) return;
   item.qty += delta;
   if (item.qty <= 0) state.cart = state.cart.filter(i => i.book_id !== bookId);
-  else if (item.qty > item.book.qty) { item.qty = item.book.qty; toast('Max stock reached.'); }
+  else if (item.qty > item.book.book_qty) { item.qty = item.book.book_qty; toast('Max stock reached.'); }
   updateCartCount(); renderCart();
 }
 
@@ -680,13 +679,13 @@ async function placeOrder() {
   try {
     const order = await POST('/api/orders', {
       items: state.cart.map(i => ({ book_id: i.book_id, qty: i.qty })),
-      discount_code: state.appliedDiscount?.code || '',
+      discount_code: state.appliedDiscount?.discount_code || '',
     });
     document.getElementById('success-details').innerHTML = `
-      <div><strong>Order #${order.id}</strong></div>
-      <div>Date: ${order.date}</div>
-      <div>Items: ${order.items.map(i => `${i.title} ×${i.qty}`).join(', ')}</div>
-      <div style="margin-top:0.5rem;font-weight:600">Total: $${order.total.toFixed(2)}</div>`;
+      <div><strong>Order #${order.order_id}</strong></div>
+      <div>Date: ${order.order_date}</div>
+      <div>Items: ${order.items.map(i => `${i.order_item_title} ×${i.order_item_qty}`).join(', ')}</div>
+      <div style="margin-top:0.5rem;font-weight:600">Total: $${order.order_total.toFixed(2)}</div>`;
     state.cart = []; state.appliedDiscount = null; updateCartCount();
     showPage('order-success');
   } catch (e) { toast('Order failed: ' + e.message); }
@@ -712,30 +711,30 @@ async function loadAdminBooks() {
   renderAdminBooks('');
 }
 function renderAdminBooks(q) {
-  const books = q ? _adminBooks.filter(b => b.title.toLowerCase().includes(q.toLowerCase()) || b.author.toLowerCase().includes(q.toLowerCase())) : _adminBooks;
+  const books = q ? _adminBooks.filter(b => b.book_title.toLowerCase().includes(q.toLowerCase()) || b.book_author.toLowerCase().includes(q.toLowerCase())) : _adminBooks;
   document.getElementById('admin-books-body').innerHTML = books.map(b => `<tr>
-    <td><div style="width:36px;height:36px;border-radius:4px;background:${b.color};display:flex;align-items:center;justify-content:center;font-size:1.2rem">${b.emoji}</div></td>
-    <td><strong>${b.title}</strong><br><span style="color:var(--muted);font-size:0.8rem">${b.author}</span></td>
-    <td>${b.genre}</td><td>$${b.price.toFixed(2)}</td>
-    <td><span class="tag ${b.qty === 0 ? 'tag-red' : b.qty < 10 ? 'tag-orange' : 'tag-green'}">${b.qty}</span></td>
-    <td>${b.sale ? `<span class="tag tag-orange">$${b.sale_price?.toFixed(2)}</span>` : '—'}</td>
-    <td><button class="btn-edit" onclick="openBookModal(${b.id})">Edit</button><button class="btn-danger" onclick="deleteBook(${b.id})">Delete</button></td>
+    <td><div style="width:36px;height:36px;border-radius:4px;background:${b.book_color};display:flex;align-items:center;justify-content:center;font-size:1.2rem">${b.book_emoji}</div></td>
+    <td><strong>${b.book_title}</strong><br><span style="color:var(--muted);font-size:0.8rem">${b.book_author}</span></td>
+    <td>${b.book_genre}</td><td>$${b.book_price.toFixed(2)}</td>
+    <td><span class="tag ${b.book_qty === 0 ? 'tag-red' : b.book_qty < 10 ? 'tag-orange' : 'tag-green'}">${b.book_qty}</span></td>
+    <td>${b.book_sale ? `<span class="tag tag-orange">$${b.book_sale_price?.toFixed(2)}</span>` : '—'}</td>
+    <td><button class="btn-edit" onclick="openBookModal(${b.book_id})">Edit</button><button class="btn-danger" onclick="deleteBook(${b.book_id})">Delete</button></td>
   </tr>`).join('');
 }
 
 function openBookModal(id) {
-  const b = id ? _adminBooks.find(b => b.id === id) : null;
+  const b = id ? _adminBooks.find(b => b.book_id === id) : null;
   document.getElementById('book-modal-title').textContent = b ? 'Edit Book' : 'Add Book';
-  document.getElementById('book-modal-id').value          = b ? b.id : '';
-  document.getElementById('bm-title').value      = b?.title  || '';
-  document.getElementById('bm-author').value     = b?.author || '';
-  document.getElementById('bm-genre').value      = b?.genre  || '';
-  document.getElementById('bm-price').value      = b?.price  || '';
-  document.getElementById('bm-qty').value        = b?.qty    ?? '';
-  document.getElementById('bm-emoji').value      = b?.emoji  || '📖';
-  document.getElementById('bm-color').value      = b?.color  || '#2d4a3e';
-  document.getElementById('bm-sale').checked     = b?.sale   || false;
-  document.getElementById('bm-sale-price').value = b?.sale_price || '';
+  document.getElementById('book-modal-id').value          = b ? b.book_id : '';
+  document.getElementById('bm-title').value      = b?.book_title      || '';
+  document.getElementById('bm-author').value     = b?.book_author     || '';
+  document.getElementById('bm-genre').value      = b?.book_genre      || '';
+  document.getElementById('bm-price').value      = b?.book_price      || '';
+  document.getElementById('bm-qty').value        = b?.book_qty        ?? '';
+  document.getElementById('bm-emoji').value      = b?.book_emoji      || '📖';
+  document.getElementById('bm-color').value      = b?.book_color      || '#2d4a3e';
+  document.getElementById('bm-sale').checked     = b?.book_sale       || false;
+  document.getElementById('bm-sale-price').value = b?.book_sale_price || '';
   document.getElementById('book-modal').classList.add('open');
 }
 
@@ -777,22 +776,22 @@ async function loadAdminDiscounts() {
 }
 function renderAdminDiscounts() {
   document.getElementById('admin-discounts-body').innerHTML = _discounts.map(d => `<tr>
-    <td><code style="background:var(--parchment);padding:0.2rem 0.5rem;border-radius:3px;font-weight:700">${d.code}</code></td>
-    <td>${d.type === 'percent' ? 'Percent' : 'Fixed'}</td>
-    <td>${d.type === 'percent' ? d.value + '%' : '$' + d.value.toFixed(2)}</td>
-    <td><span class="tag ${d.active ? 'tag-green' : 'tag-red'}">${d.active ? 'Active' : 'Inactive'}</span></td>
-    <td><button class="btn-edit" onclick="openDiscountModal(${d.id})">Edit</button><button class="btn-danger" onclick="deleteDiscount(${d.id})">Delete</button></td>
+    <td><code style="background:var(--parchment);padding:0.2rem 0.5rem;border-radius:3px;font-weight:700">${d.discount_code}</code></td>
+    <td>${d.discount_type === 'percent' ? 'Percent' : 'Fixed'}</td>
+    <td>${d.discount_type === 'percent' ? d.discount_value + '%' : '$' + d.discount_value.toFixed(2)}</td>
+    <td><span class="tag ${d.discount_active ? 'tag-green' : 'tag-red'}">${d.discount_active ? 'Active' : 'Inactive'}</span></td>
+    <td><button class="btn-edit" onclick="openDiscountModal(${d.discount_id})">Edit</button><button class="btn-danger" onclick="deleteDiscount(${d.discount_id})">Delete</button></td>
   </tr>`).join('');
 }
 
 function openDiscountModal(id) {
-  const d = id ? _discounts.find(d => d.id === id) : null;
+  const d = id ? _discounts.find(d => d.discount_id === id) : null;
   document.getElementById('discount-modal-title').textContent = d ? 'Edit Code' : 'Add Code';
-  document.getElementById('dm-id').value     = d?.id    || '';
-  document.getElementById('dm-code').value   = d?.code  || '';
-  document.getElementById('dm-type').value   = d?.type  || 'percent';
-  document.getElementById('dm-value').value  = d?.value || '';
-  document.getElementById('dm-active').checked = d ? !!d.active : true;
+  document.getElementById('dm-id').value     = d?.discount_id    || '';
+  document.getElementById('dm-code').value   = d?.discount_code  || '';
+  document.getElementById('dm-type').value   = d?.discount_type  || 'percent';
+  document.getElementById('dm-value').value  = d?.discount_value || '';
+  document.getElementById('dm-active').checked = d ? !!d.discount_active : true;
   document.getElementById('discount-modal').classList.add('open');
 }
 
@@ -818,10 +817,10 @@ async function deleteDiscount(id) {
 async function loadAdminUsers() {
   const users = await GET('/api/users');
   document.getElementById('admin-users-body').innerHTML = users.map(u => `<tr>
-    <td><strong>${u.name}</strong></td><td>${u.email}</td>
-    <td><span class="tag ${u.role === 'admin' ? 'tag-blue' : 'tag-green'}">${u.role}</span></td>
-    <td>${u.joined}</td>
-    <td>${u.role !== 'admin' ? `<button class="btn-danger" onclick="deleteUser(${u.id})">Delete</button>` : '<span style="color:var(--muted);font-size:0.8rem">Protected</span>'}</td>
+    <td><strong>${u.user_name}</strong></td><td>${u.user_email}</td>
+    <td><span class="tag ${u.user_role === 'admin' ? 'tag-blue' : 'tag-green'}">${u.user_role}</span></td>
+    <td>${u.user_joined}</td>
+    <td>${u.user_role !== 'admin' ? `<button class="btn-danger" onclick="deleteUser(${u.user_id})">Delete</button>` : '<span style="color:var(--muted);font-size:0.8rem">Protected</span>'}</td>
   </tr>`).join('');
 }
 
@@ -836,10 +835,10 @@ async function loadAdminOrders() {
   const sort   = document.getElementById('order-sort-select')?.value || 'date_desc';
   const orders = await GET(`/api/orders?sort=${sort}`);
   document.getElementById('admin-orders-body').innerHTML = orders.map(o => `<tr>
-    <td><strong>#${o.id}</strong></td><td>${o.customer_name}</td><td>${o.date}</td>
-    <td style="font-size:0.82rem;max-width:200px">${o.items.map(i => `${i.title} ×${i.qty}`).join(', ')}</td>
-    <td><strong>$${o.total.toFixed(2)}</strong></td>
-    <td><span class="tag ${o.status === 'Delivered' ? 'tag-green' : o.status === 'Shipped' ? 'tag-blue' : 'tag-orange'}">${o.status}</span></td>
+    <td><strong>#${o.order_id}</strong></td><td>${o.customer_name}</td><td>${o.order_date}</td>
+    <td style="font-size:0.82rem;max-width:200px">${o.items.map(i => `${i.order_item_title} ×${i.order_item_qty}`).join(', ')}</td>
+    <td><strong>$${o.order_total.toFixed(2)}</strong></td>
+    <td><span class="tag ${o.order_status === 'Delivered' ? 'tag-green' : o.order_status === 'Shipped' ? 'tag-blue' : 'tag-orange'}">${o.order_status}</span></td>
   </tr>`).join('');
 }
 
