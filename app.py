@@ -486,7 +486,7 @@ def serve_frontend(path):
     static_path = os.path.join(app.static_folder, path)
     if path and os.path.exists(static_path):
         return send_from_directory(app.static_folder, path)
-    return send_from_directory(app.static_folder, "static/index.html")
+    return send_from_directory(app.static_folder, "index.html")
 
 
 # ══════════════════════════════════════════════
