@@ -10,6 +10,7 @@ Setup:
   5. Open http://localhost:5000
 """
 
+import MySQLConnection
 import hashlib
 import os
 from datetime import date
@@ -26,13 +27,7 @@ CORS(app)
 # ──────────────────────────────────────────────
 #  CONFIG  ← edit these to match your MySQL setup
 # ──────────────────────────────────────────────
-DB_CONFIG = {
-    "host":     "localhost",
-    "port":     3306,
-    "user":     "root",           # your MySQL username
-    "password": "your_password",  # your MySQL password
-    "database": "folio_bookstore",
-}
+DB_CONFIG = MySQLConnection.DB_CONFIG
 
 TAX_RATE = 0.0825
 SECRET   = "change-me-in-production"  # used to sign session tokens
