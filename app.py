@@ -110,7 +110,7 @@ def verify_token(token: str):
         expected = hashlib.sha256(f"{uid}{SECRET}".encode()).hexdigest()[:16]
         if sig != expected:
             return None
-        return query("SELECT * FROM users WHERE id = %s", (int(uid),), one=True)
+        return query("SELECT * FROM users WHERE user_id = %s", (int(uid),), one=True)
     except Exception:
         return None
 
@@ -136,7 +136,7 @@ def admin_required(f):
         user = get_current_user()
         if not user:
             return jsonify({"error": "Authentication required"}), 401
-        if user["role"] != "admin":
+        if user["user_role"] != "admin":
             return jsonify({"error": "Admin access required"}), 403
         return f(*args, **kwargs, current_user=user)
     return decorated
@@ -147,11 +147,11 @@ def admin_required(f):
 # ──────────────────────────────────────────────
 def safe_user(u: dict) -> dict:
     """Strip password before sending to client."""
-    return {k: v for k, v in u.items() if k != "password"}
+    return {k: v for k, v in u.items() if k != "user_password"}
 
 
 def effective_price(book: dict) -> float:
-    return float(book["sale_price"]) if book["sale"] and book["sale_price"] else float(book["price"])
+    return float(book["book_sale_price"]) if book["book_sale"] and book["book_sale_price"] else float(book["book_price"])
 
 
 # ══════════════════════════════════════════════
@@ -168,14 +168,14 @@ def register():
         return jsonify({"error": "All fields required"}), 400
     if len(pw) < 6:
         return jsonify({"error": "Password must be at least 6 characters"}), 400
-    if query("SELECT id FROM users WHERE email = %s", (email,), one=True):
+    if query("SELECT user_id FROM users WHERE user_email = %s", (email,), one=True):
         return jsonify({"error": "Email already registered"}), 409
 
     uid = execute(
-        "INSERT INTO users (name, email, password, role, joined) VALUES (%s, %s, %s, %s, %s)",
+        "INSERT INTO users (user_name, user_email, user_password, user_role, user_joined) VALUES (%s, %s, %s, %s, %s)",
         (name, email, hash_pw(pw), "customer", date.today().isoformat()),
     )
-    user = query("SELECT * FROM users WHERE id = %s", (uid,), one=True)
+    user = query("SELECT * FROM users WHERE user_id = %s", (uid,), one=True)
     return jsonify({"token": make_token(uid), "user": safe_user(user)}), 201
 
 
@@ -185,12 +185,12 @@ def login():
     email = (data.get("email") or "").strip().lower()
     pw    = data.get("password") or ""
     user  = query(
-        "SELECT * FROM users WHERE email = %s AND password = %s",
+        "SELECT * FROM users WHERE user_email = %s AND user_password = %s",
         (email, hash_pw(pw)), one=True,
     )
     if not user:
         return jsonify({"error": "Invalid email or password"}), 401
-    return jsonify({"token": make_token(user["id"]), "user": safe_user(user)})
+    return jsonify({"token": make_token(user["user_id"]), "user": safe_user(user)})
 
 
 @app.route("/api/auth/me", methods=["GET"])
@@ -211,24 +211,24 @@ def get_books():
     # Use a computed column so we can sort by effective (sale) price
     sql  = """
         SELECT *,
-               IF(sale = 1 AND sale_price IS NOT NULL, sale_price, price) AS effective_price
+               IF(book_sale = 1 AND book_sale_price IS NOT NULL, book_sale_price, book_price) AS effective_price
         FROM books WHERE 1=1
     """
     args = []
 
     if q:
-        sql  += " AND (title LIKE %s OR author LIKE %s OR genre LIKE %s)"
+        sql  += " AND (book_title LIKE %s OR book_author LIKE %s OR book_genre LIKE %s)"
         like  = f"%{q}%"
         args += [like, like, like]
     if genre and genre != "all":
-        sql  += " AND genre = %s"
+        sql  += " AND book_genre = %s"
         args.append(genre)
 
     sort_map = {
         "price_asc":    "effective_price ASC",
         "price_desc":   "effective_price DESC",
-        "title":        "title ASC",
-        "availability": "qty DESC",
+        "title":        "book_title ASC",
+        "availability": "book_qty DESC",
     }
     if sort in sort_map:
         sql += f" ORDER BY {sort_map[sort]}"
@@ -236,22 +236,22 @@ def get_books():
     rows = query(sql, args)
     for r in rows:
         r.pop("effective_price", None)
-        r["sale"] = bool(r["sale"])
+        r["book_sale"] = bool(r["book_sale"])
     return jsonify(rows)
 
 
 @app.route("/api/books/genres", methods=["GET"])
 def get_genres():
-    rows = query("SELECT DISTINCT genre FROM books ORDER BY genre")
-    return jsonify([r["genre"] for r in rows])
+    rows = query("SELECT DISTINCT book_genre FROM books ORDER BY book_genre")
+    return jsonify([r["book_genre"] for r in rows])
 
 
 @app.route("/api/books/<int:book_id>", methods=["GET"])
 def get_book(book_id):
-    row = query("SELECT * FROM books WHERE id = %s", (book_id,), one=True)
+    row = query("SELECT * FROM books WHERE book_id = %s", (book_id,), one=True)
     if not row:
         return jsonify({"error": "Book not found"}), 404
-    row["sale"] = bool(row["sale"])
+    row["book_sale"] = bool(row["book_sale"])
     return jsonify(row)
 
 
@@ -262,48 +262,48 @@ def create_book(current_user):
     if not d.get("title") or not d.get("author"):
         return jsonify({"error": "Title and author required"}), 400
     bid = execute(
-        "INSERT INTO books (title, author, genre, price, qty, emoji, color, sale, sale_price) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "INSERT INTO books (book_title, book_author, book_genre, book_price, book_qty, book_emoji, book_color, book_sale, book_sale_price) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (d["title"], d["author"], d.get("genre", ""), float(d.get("price", 0)),
          int(d.get("qty", 0)), d.get("emoji", "📖"), d.get("color", "#2d4a3e"),
          1 if d.get("sale") else 0, d.get("sale_price") or None),
     )
-    row = query("SELECT * FROM books WHERE id = %s", (bid,), one=True)
-    row["sale"] = bool(row["sale"])
+    row = query("SELECT * FROM books WHERE book_id = %s", (bid,), one=True)
+    row["book_sale"] = bool(row["book_sale"])
     return jsonify(row), 201
 
 
 @app.route("/api/books/<int:book_id>", methods=["PUT"])
 @admin_required
 def update_book(book_id, current_user):
-    row = query("SELECT * FROM books WHERE id = %s", (book_id,), one=True)
+    row = query("SELECT * FROM books WHERE book_id = %s", (book_id,), one=True)
     if not row:
         return jsonify({"error": "Book not found"}), 404
     d = request.get_json()
     execute(
-        """UPDATE books SET title=%s, author=%s, genre=%s, price=%s,
-           qty=%s, emoji=%s, color=%s, sale=%s, sale_price=%s WHERE id=%s""",
-        (d.get("title",      row["title"]),
-         d.get("author",     row["author"]),
-         d.get("genre",      row["genre"]),
-         float(d.get("price", row["price"])),
-         int(d.get("qty",   row["qty"])),
-         d.get("emoji",      row["emoji"]),
-         d.get("color",      row["color"]),
+        """UPDATE books SET book_title=%s, book_author=%s, book_genre=%s, book_price=%s,
+           book_qty=%s, book_emoji=%s, book_color=%s, book_sale=%s, book_sale_price=%s WHERE book_id=%s""",
+        (d.get("title",      row["book_title"]),
+         d.get("author",     row["book_author"]),
+         d.get("genre",      row["book_genre"]),
+         float(d.get("price", row["book_price"])),
+         int(d.get("qty",    row["book_qty"])),
+         d.get("emoji",      row["book_emoji"]),
+         d.get("color",      row["book_color"]),
          1 if d.get("sale") else 0,
          d.get("sale_price") or None,
          book_id),
     )
-    updated = query("SELECT * FROM books WHERE id = %s", (book_id,), one=True)
-    updated["sale"] = bool(updated["sale"])
+    updated = query("SELECT * FROM books WHERE book_id = %s", (book_id,), one=True)
+    updated["book_sale"] = bool(updated["book_sale"])
     return jsonify(updated)
 
 
 @app.route("/api/books/<int:book_id>", methods=["DELETE"])
 @admin_required
 def delete_book(book_id, current_user):
-    if not query("SELECT id FROM books WHERE id = %s", (book_id,), one=True):
+    if not query("SELECT book_id FROM books WHERE book_id = %s", (book_id,), one=True):
         return jsonify({"error": "Book not found"}), 404
-    execute("DELETE FROM books WHERE id = %s", (book_id,))
+    execute("DELETE FROM books WHERE book_id = %s", (book_id,))
     return jsonify({"message": "Book deleted"})
 
 
@@ -313,7 +313,7 @@ def delete_book(book_id, current_user):
 @app.route("/api/discounts/validate", methods=["POST"])
 def validate_discount():
     code = (request.get_json().get("code") or "").strip().upper()
-    row  = query("SELECT * FROM discounts WHERE code = %s AND active = 1", (code,), one=True)
+    row  = query("SELECT * FROM discounts WHERE discount_code = %s AND discount_active = 1", (code,), one=True)
     if not row:
         return jsonify({"error": "Invalid or inactive code"}), 404
     return jsonify(row)
@@ -332,40 +332,40 @@ def create_discount(current_user):
     code = (d.get("code") or "").strip().upper()
     if not code:
         return jsonify({"error": "Code required"}), 400
-    if query("SELECT id FROM discounts WHERE code = %s", (code,), one=True):
+    if query("SELECT discount_id FROM discounts WHERE discount_code = %s", (code,), one=True):
         return jsonify({"error": "Code already exists"}), 409
     did = execute(
-        "INSERT INTO discounts (code, type, value, active) VALUES (%s, %s, %s, %s)",
+        "INSERT INTO discounts (discount_code, discount_type, discount_value, discount_active) VALUES (%s, %s, %s, %s)",
         (code, d.get("type", "percent"), float(d.get("value", 0)),
          1 if d.get("active", True) else 0),
     )
-    return jsonify(query("SELECT * FROM discounts WHERE id = %s", (did,), one=True)), 201
+    return jsonify(query("SELECT * FROM discounts WHERE discount_id = %s", (did,), one=True)), 201
 
 
 @app.route("/api/discounts/<int:did>", methods=["PUT"])
 @admin_required
 def update_discount(did, current_user):
-    row = query("SELECT * FROM discounts WHERE id = %s", (did,), one=True)
+    row = query("SELECT * FROM discounts WHERE discount_id = %s", (did,), one=True)
     if not row:
         return jsonify({"error": "Not found"}), 404
     d = request.get_json()
     execute(
-        "UPDATE discounts SET code=%s, type=%s, value=%s, active=%s WHERE id=%s",
-        ((d.get("code") or row["code"]).upper(),
-         d.get("type",  row["type"]),
-         float(d.get("value", row["value"])),
+        "UPDATE discounts SET discount_code=%s, discount_type=%s, discount_value=%s, discount_active=%s WHERE discount_id=%s",
+        ((d.get("code") or row["discount_code"]).upper(),
+         d.get("type",  row["discount_type"]),
+         float(d.get("value", row["discount_value"])),
          1 if d.get("active") else 0,
          did),
     )
-    return jsonify(query("SELECT * FROM discounts WHERE id = %s", (did,), one=True))
+    return jsonify(query("SELECT * FROM discounts WHERE discount_id = %s", (did,), one=True))
 
 
 @app.route("/api/discounts/<int:did>", methods=["DELETE"])
 @admin_required
 def delete_discount(did, current_user):
-    if not query("SELECT id FROM discounts WHERE id = %s", (did,), one=True):
+    if not query("SELECT discount_id FROM discounts WHERE discount_id = %s", (did,), one=True):
         return jsonify({"error": "Not found"}), 404
-    execute("DELETE FROM discounts WHERE id = %s", (did,))
+    execute("DELETE FROM discounts WHERE discount_id = %s", (did,))
     return jsonify({"message": "Deleted"})
 
 
@@ -386,41 +386,41 @@ def place_order(current_user):
     subtotal   = 0.0
 
     for item in items:
-        book = query("SELECT * FROM books WHERE id = %s", (item["book_id"],), one=True)
+        book = query("SELECT * FROM books WHERE book_id = %s", (item["book_id"],), one=True)
         if not book:
             return jsonify({"error": f"Book id {item['book_id']} not found"}), 404
-        book["sale"] = bool(book["sale"])
+        book["book_sale"] = bool(book["book_sale"])
         qty = int(item["qty"])
-        if qty > book["qty"]:
-            return jsonify({"error": f"Not enough stock for '{book['title']}'"}), 400
+        if qty > book["book_qty"]:
+            return jsonify({"error": f"Not enough stock for '{book['book_title']}'"}), 400
         ep = effective_price(book)
-        line_items.append({"title": book["title"], "qty": qty, "price": ep, "book_id": book["id"]})
+        line_items.append({"title": book["book_title"], "qty": qty, "price": ep, "book_id": book["book_id"]})
         subtotal += ep * qty
 
     # Apply discount
     discount_amt = 0.0
     if discount_code:
-        disc = query("SELECT * FROM discounts WHERE code = %s AND active = 1", (discount_code,), one=True)
+        disc = query("SELECT * FROM discounts WHERE discount_code = %s AND discount_active = 1", (discount_code,), one=True)
         if disc:
-            if disc["type"] == "percent":
-                discount_amt = subtotal * (disc["value"] / 100)
+            if disc["discount_type"] == "percent":
+                discount_amt = subtotal * (disc["discount_value"] / 100)
             else:
-                discount_amt = min(disc["value"], subtotal)
+                discount_amt = min(disc["discount_value"], subtotal)
 
     taxable = max(0, subtotal - discount_amt)
     tax     = round(taxable * TAX_RATE, 2)
     total   = round(taxable + tax, 2)
 
     oid = execute(
-        "INSERT INTO orders (user_id, customer_name, date, total, status) VALUES (%s,%s,%s,%s,%s)",
-        (current_user["id"], current_user["name"], date.today().isoformat(), total, "Processing"),
+        "INSERT INTO orders (user_id, customer_name, order_date, order_total, order_status) VALUES (%s,%s,%s,%s,%s)",
+        (current_user["user_id"], current_user["user_name"], date.today().isoformat(), total, "Processing"),
     )
     for li in line_items:
         execute(
-            "INSERT INTO order_items (order_id, title, qty, price) VALUES (%s,%s,%s,%s)",
+            "INSERT INTO order_items (order_id, order_item_title, order_item_qty, order_item_price) VALUES (%s,%s,%s,%s)",
             (oid, li["title"], li["qty"], li["price"]),
         )
-        execute("UPDATE books SET qty = qty - %s WHERE id = %s", (li["qty"], li["book_id"]))
+        execute("UPDATE books SET book_qty = book_qty - %s WHERE book_id = %s", (li["qty"], li["book_id"]))
 
     return jsonify(full_order(oid)), 201
 
@@ -430,34 +430,34 @@ def place_order(current_user):
 def get_orders(current_user):
     sort     = request.args.get("sort", "date_desc")
     sort_map = {
-        "date_desc":   "date DESC",
-        "date_asc":    "date ASC",
+        "date_desc":   "order_date DESC",
+        "date_asc":    "order_date ASC",
         "customer":    "customer_name ASC",
-        "amount_desc": "total DESC",
-        "amount_asc":  "total ASC",
+        "amount_desc": "order_total DESC",
+        "amount_asc":  "order_total ASC",
     }
-    order_by = sort_map.get(sort, "date DESC")
+    order_by = sort_map.get(sort, "order_date DESC")
     rows = query(f"SELECT * FROM orders ORDER BY {order_by}")
-    return jsonify([full_order(r["id"]) for r in rows])
+    return jsonify([full_order(r["order_id"]) for r in rows])
 
 
 @app.route("/api/orders/mine", methods=["GET"])
 @login_required
 def my_orders(current_user):
     rows = query(
-        "SELECT * FROM orders WHERE user_id = %s ORDER BY date DESC",
-        (current_user["id"],),
+        "SELECT * FROM orders WHERE user_id = %s ORDER BY order_date DESC",
+        (current_user["user_id"],),
     )
-    return jsonify([full_order(r["id"]) for r in rows])
+    return jsonify([full_order(r["order_id"]) for r in rows])
 
 
 def full_order(order_id: int) -> dict:
-    order = query("SELECT * FROM orders WHERE id = %s", (order_id,), one=True)
+    order = query("SELECT * FROM orders WHERE order_id = %s", (order_id,), one=True)
     items = query("SELECT * FROM order_items WHERE order_id = %s", (order_id,))
     order["items"] = items
     # Convert date to string if it's a date object
-    if hasattr(order.get("date"), "isoformat"):
-        order["date"] = order["date"].isoformat()
+    if hasattr(order.get("order_date"), "isoformat"):
+        order["order_date"] = order["order_date"].isoformat()
     return order
 
 
@@ -473,12 +473,12 @@ def get_users(current_user):
 @app.route("/api/users/<int:uid>", methods=["DELETE"])
 @admin_required
 def delete_user(uid, current_user):
-    row = query("SELECT * FROM users WHERE id = %s", (uid,), one=True)
+    row = query("SELECT * FROM users WHERE user_id = %s", (uid,), one=True)
     if not row:
         return jsonify({"error": "User not found"}), 404
-    if row["role"] == "admin":
+    if row["user_role"] == "admin":
         return jsonify({"error": "Cannot delete admin"}), 403
-    execute("DELETE FROM users WHERE id = %s", (uid,))
+    execute("DELETE FROM users WHERE user_id = %s", (uid,))
     return jsonify({"message": "User deleted"})
 
 
