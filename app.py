@@ -23,6 +23,7 @@ from flask import Flask, request, jsonify, g, send_from_directory
 from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
 
+from logger_config import setup_logger
 
 class MySQLJSONProvider(DefaultJSONProvider):
     """Handle MySQL types that standard JSON can't serialize."""
@@ -38,6 +39,9 @@ app = Flask(__name__, static_folder="static", static_url_path="")
 app.json_provider_class = MySQLJSONProvider
 app.json = MySQLJSONProvider(app)
 CORS(app)
+
+# Initialize Logger
+logger = setup_logger()
 
 # ──────────────────────────────────────────────
 #  CONFIG  ← edit these to match your MySQL setup
@@ -109,6 +113,7 @@ def execute(sql, args=()):
     db.commit()
     lid = cur.lastrowid
     cur.close()
+    logger.critical(f"Command Execution: {sql}, {args}") 
     return lid
 
 
