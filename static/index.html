@@ -53,9 +53,11 @@
   .books-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1.5rem; }
   .book-card { background: white; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 8px var(--shadow); transition: transform 0.25s, box-shadow 0.25s; position: relative; }
   .book-card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px var(--shadow); }
-  .book-cover { height: 220px; display: flex; align-items: center; justify-content: center; font-size: 4rem; position: relative; }
-  .sale-badge { position: absolute; top: 10px; right: 10px; background: var(--rust); color: white; padding: 0.2rem 0.5rem; border-radius: 3px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
-  .out-badge { position: absolute; top: 10px; left: 10px; background: #666; color: white; padding: 0.2rem 0.5rem; border-radius: 3px; font-size: 0.7rem; font-weight: 700; }
+  .book-cover { height: 220px; display: flex; align-items: center; justify-content: center; font-size: 4rem; position: relative; overflow: hidden; }
+  .book-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+  .book-cover-emoji { position: relative; z-index: 0; }
+  .sale-badge { position: absolute; top: 10px; right: 10px; background: var(--rust); color: white; padding: 0.2rem 0.5rem; border-radius: 3px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; z-index: 2; }
+  .out-badge { position: absolute; top: 10px; left: 10px; background: #666; color: white; padding: 0.2rem 0.5rem; border-radius: 3px; font-size: 0.7rem; font-weight: 700; z-index: 2; }
   .book-info { padding: 0.9rem; }
   .book-title { font-family: 'Playfair Display', serif; font-size: 0.95rem; font-weight: 700; line-height: 1.3; margin-bottom: 0.3rem; }
   .book-author { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.5rem; }
@@ -483,13 +485,34 @@ function quickLogin() {
 // ──────────────────────────────────────────────
 //  BOOKS
 // ──────────────────────────────────────────────
+// Image extensions to try in order
+const IMG_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+
 function getEP(b) { return b.book_sale && b.book_sale_price ? b.book_sale_price : b.book_price; }
+
+// Cache which titles have a found image (avoids repeated failed requests)
+const _imgCache = {};
+
+function bookCoverImg(title) {
+  // Sanitize title to a safe filename — strip characters that filesystems reject
+  const safe = title.replace(/[<>:"/\\|?*]/g, '').trim();
+  return `resources/${safe}`;
+}
 
 function bookCard(b) {
   const ep = getEP(b), oos = b.book_qty === 0;
+  const imgBase = bookCoverImg(b.book_title);
   return `<div class="book-card">
     <div class="book-cover" style="background:${b.book_color}">
-      <span>${b.book_emoji}</span>
+      <span class="book-cover-emoji">${b.book_emoji}</span>
+      <img class="book-cover-img"
+           src="${imgBase}.jpg"
+           data-title="${b.book_title.replace(/"/g, '&quot;')}"
+           data-base="${imgBase}"
+           data-ext-idx="0"
+           onerror="tryNextExt(this)"
+           onload="this.style.display='block'"
+           style="display:none">
       ${b.book_sale ? '<span class="sale-badge">Sale</span>' : ''}
       ${oos ? '<span class="out-badge">Sold Out</span>' : ''}
     </div>
@@ -506,6 +529,19 @@ function bookCard(b) {
       </button>
     </div>
   </div>`;
+}
+
+function tryNextExt(img) {
+  // Walk through IMG_EXTS until one loads or all fail (leaving emoji visible)
+  const idx = parseInt(img.dataset.extIdx) + 1;
+  if (idx >= IMG_EXTS.length) {
+    // All extensions failed — hide the img element, emoji stays visible
+    img.style.display = 'none';
+    img.removeAttribute('onerror');
+    return;
+  }
+  img.dataset.extIdx = idx;
+  img.src = `${img.dataset.base}.${IMG_EXTS[idx]}`;
 }
 
 async function loadFeatured() {
