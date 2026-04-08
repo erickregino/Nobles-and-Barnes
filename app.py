@@ -498,6 +498,8 @@ def delete_user(uid, current_user):
         return jsonify({"error": "User not found"}), 404
     if row["user_role"] == "admin":
         return jsonify({"error": "Cannot delete admin"}), 403
+    execute("DELETE FROM order_items WHERE order_id IN (SELECT order_id FROM orders WHERE user_id = %s)", (uid,))
+    execute("DELETE FROM orders WHERE user_id = %s;", (uid,))
     execute("DELETE FROM users WHERE user_id = %s", (uid,))
     return jsonify({"message": "User deleted"})
 
