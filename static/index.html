@@ -32,7 +32,7 @@
 
   /* HERO */
   #hero { background: var(--forest); color: var(--cream); padding: 5rem 2rem; text-align: center; position: relative; overflow: hidden; }
-  #hero::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(45deg, transparent, transparent 40px, rgba(201,168,76,0.04) 40px, rgba(201,168,76,0.04) 41px); }
+  #hero::before { content: ''; pointer-events: none; position: absolute; inset: 0; background: repeating-linear-gradient(45deg, transparent, transparent 40px, rgba(201,168,76,0.04) 40px, rgba(201,168,76,0.04) 41px); }
   #hero h1 { font-family: 'Playfair Display', serif; font-size: clamp(2.5rem, 6vw, 5rem); font-weight: 900; line-height: 1.1; position: relative; }
   #hero h1 em { color: var(--gold); font-style: italic; }
   #hero p { margin: 1.2rem auto 2rem; max-width: 500px; color: rgba(245,240,232,0.75); font-size: 1.05rem; position: relative; }
