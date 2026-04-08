@@ -510,6 +510,15 @@ def delete_user(uid, current_user):
 
 
 # ══════════════════════════════════════════════
+#  SERVE RESOURCES (book cover images)
+# ══════════════════════════════════════════════
+@app.route("/resources/<path:filename>")
+def serve_resource(filename):
+    resources_path = os.path.join(os.path.dirname(__file__), "resources")
+    return send_from_directory(resources_path, filename)
+
+
+# ══════════════════════════════════════════════
 #  SERVE FRONTEND
 # ══════════════════════════════════════════════
 @app.route("/", defaults={"path": ""})
