@@ -14,6 +14,7 @@ import MySQLConnection
 import hashlib
 import os
 import decimal
+import time
 from datetime import date, datetime
 from functools import wraps
 
@@ -42,6 +43,8 @@ CORS(app)
 
 # Initialize Logger
 logger = setup_logger()
+
+login_attempts = {}
 
 # ──────────────────────────────────────────────
 #  CONFIG  ← edit these to match your MySQL setup
@@ -209,6 +212,17 @@ def register():
 
 @app.route("/api/auth/login", methods=["POST"])
 def login():
+    ip = request.remote_addr
+    if ip not in login_attempts:
+        login_attempts[ip] = {"count": 0, "last_attempt": time.time()}
+        
+    record = login_attempts[ip]
+    if time.time() - record["last_attempt"] > 300:
+        record["count"] = 0
+        
+    if record["count"] >= 5:
+        return jsonify({"error": "Too many requests"}), 429
+    
     data  = request.get_json()
     email = (data.get("email") or "").strip().lower()
     pw    = data.get("password") or ""
@@ -217,7 +231,11 @@ def login():
         (email, hash_pw(pw)), one=True,
     )
     if not user:
+        record["count"] += 1
+        record["last_attempt"] = time.time()
         return jsonify({"error": "Invalid email or password"}), 401
+        
+    login_attempts[ip] = {"count": 0, "last_attempt": time.time()}
     return jsonify({"token": make_token(user["user_id"]), "user": safe_user(user)})
 
 
