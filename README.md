@@ -1,4 +1,4 @@
-# 📚 Folio & Co. — Bookstore
+# 📚 Nobles & Barnes — Bookstore
 
 A full-stack bookstore web app with a Python/Flask REST API backend and SQLite database.
 
