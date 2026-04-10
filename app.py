@@ -448,11 +448,12 @@ def place_order(current_user):
     if discount_code:
         disc = query("SELECT * FROM discounts WHERE discount_code = %s AND discount_active = 1", (discount_code,), one=True)
         if disc:
+            discount_value = float(disc["discount_value"])
             if disc["discount_type"] == "percent":
-                discount_amt = subtotal * (disc["discount_value"] / 100)
+                discount_amt = subtotal * (discount_value / 100.0)
             else:
-                discount_amt = min(disc["discount_value"], subtotal)
-
+                discount_amt = min(discount_value, subtotal)
+                
     taxable = max(0, subtotal - discount_amt)
     tax     = round(taxable * TAX_RATE, 2)
     total   = round(taxable + tax, 2)
