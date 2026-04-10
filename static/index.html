@@ -428,10 +428,18 @@ function setUser(token, user) {
 }
 
 function logout() {
-  state.token = null; state.user = null;
+  state.token = null;
+  state.user = null;
+  state.cart = [];
+  state.appliedDiscount = null;
+
   localStorage.removeItem('folio_token');
   localStorage.removeItem('folio_user');
-  updateNav(); toast('Signed out.'); showPage('home');
+
+  updateCartCount();
+  updateNav();
+  toast('Signed out.');
+  showPage('home');
 }
 
 function toggleAuth(mode) {
@@ -452,6 +460,8 @@ async function doLogin() {
     setUser(token, user);
     toast(`Welcome back, ${user.user_name.split(' ')[0]}!`);
     showPage('shop');
+    toast(`Welcome back, ${user.user_name.split(' ')[0]}!`);
+    showPage('shop');
   } catch (e) {
     err.textContent = e.message; err.style.display = 'block';
   } finally { btn.innerHTML = 'Sign In'; btn.disabled = false; }
@@ -469,6 +479,10 @@ async function doRegister() {
       password: document.getElementById('reg-pass').value,
     });
     setUser(token, user);
+    toast(`Welcome, ${user.user_name.split(' ')[0]}!`);
+    showPage('shop');
+    toast(`Welcome, ${user.user_name.split(' ')[0]}!`);
+    showPage('shop');
     toast(`Welcome, ${user.user_name.split(' ')[0]}!`);
     showPage('shop');
   } catch (e) {
