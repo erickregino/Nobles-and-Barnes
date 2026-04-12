@@ -310,8 +310,22 @@
     <div class="form-group"><label>Genre</label><input type="text" id="bm-genre" placeholder="e.g. Fiction, Mystery, Sci-Fi"></div>
     <div class="form-group"><label>Price ($)</label><input type="number" id="bm-price" placeholder="12.99" step="0.01" min="0"></div>
     <div class="form-group"><label>Quantity</label><input type="number" id="bm-qty" placeholder="50" min="0"></div>
-    <div class="form-group"><label>Cover Emoji</label><input type="text" id="bm-emoji" placeholder="📖" maxlength="4"></div>
-    <div class="form-group"><label>Cover Color</label><input type="color" id="bm-color" value="#2d4a3e"></div>
+    <div class="form-group"><label>Cover Image</label>
+      <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+        <div id="bm-img-preview" style="width:60px;height:80px;border-radius:4px;overflow:hidden;background:var(--parchment);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:1.6rem;flex-shrink:0;">
+          <span id="bm-img-emoji">📖</span>
+          <img id="bm-img-preview-img" src="" alt="" style="display:none;width:100%;height:100%;object-fit:cover;">
+        </div>
+        <div style="flex:1;min-width:160px;">
+          <input type="file" id="bm-image" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none" onchange="previewBookImage(this)">
+          <button type="button" class="btn-primary" style="width:100%;margin-bottom:0.4rem;" onclick="document.getElementById('bm-image').click()">Choose Image</button>
+          <div id="bm-img-name" style="font-size:0.78rem;color:var(--muted);">No image chosen</div>
+          <div style="font-size:0.75rem;color:var(--muted);margin-top:0.2rem;">jpg, jpeg, png, webp, gif</div>
+        </div>
+      </div>
+    </div>
+    <div class="form-group"><label>Fallback Emoji</label><input type="text" id="bm-emoji" placeholder="📖" maxlength="4"></div>
+    <div class="form-group"><label>Fallback Color</label><input type="color" id="bm-color" value="#2d4a3e"></div>
     <div class="form-group" style="display:flex;align-items:center;gap:0.7rem;">
       <input type="checkbox" id="bm-sale" style="width:auto">
       <label for="bm-sale" style="margin:0;text-transform:none;font-size:0.9rem;">Sale Item</label>
@@ -319,7 +333,7 @@
     </div>
     <div class="modal-footer">
       <button class="btn-cancel" onclick="closeModal('book-modal')">Cancel</button>
-      <button class="btn-save" onclick="saveBook()">Save Book</button>
+      <button class="btn-save" id="bm-save-btn" onclick="saveBook()">Save Book</button>
     </div>
   </div>
 </div>
@@ -748,14 +762,26 @@ async function loadAdminBooks() {
 }
 function renderAdminBooks(q) {
   const books = q ? _adminBooks.filter(b => b.book_title.toLowerCase().includes(q.toLowerCase()) || b.book_author.toLowerCase().includes(q.toLowerCase())) : _adminBooks;
-  document.getElementById('admin-books-body').innerHTML = books.map(b => `<tr>
-    <td><div style="width:36px;height:36px;border-radius:4px;background:${b.book_color};display:flex;align-items:center;justify-content:center;font-size:1.2rem">${b.book_emoji}</div></td>
+  document.getElementById('admin-books-body').innerHTML = books.map(b => {
+    const imgBase = bookCoverImg(b.book_title);
+    return `<tr>
+    <td>
+      <div style="width:36px;height:50px;border-radius:4px;overflow:hidden;background:${b.book_color};display:flex;align-items:center;justify-content:center;font-size:1.2rem;position:relative;flex-shrink:0;">
+        <span>${b.book_emoji}</span>
+        <img src="${imgBase}.jpg"
+             data-base="${imgBase}" data-ext-idx="0"
+             onerror="tryNextExt(this)"
+             onload="this.style.display='block'"
+             style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">
+      </div>
+    </td>
     <td><strong>${b.book_title}</strong><br><span style="color:var(--muted);font-size:0.8rem">${b.book_author}</span></td>
     <td>${b.book_genre}</td><td>$${b.book_price.toFixed(2)}</td>
     <td><span class="tag ${b.book_qty === 0 ? 'tag-red' : b.book_qty < 10 ? 'tag-orange' : 'tag-green'}">${b.book_qty}</span></td>
     <td>${b.book_sale ? `<span class="tag tag-orange">$${b.book_sale_price?.toFixed(2)}</span>` : '—'}</td>
     <td><button class="btn-edit" onclick="openBookModal(${b.book_id})">Edit</button><button class="btn-danger" onclick="deleteBook(${b.book_id})">Delete</button></td>
-  </tr>`).join('');
+  </tr>`;
+  }).join('');
 }
 
 function openBookModal(id) {
@@ -771,7 +797,52 @@ function openBookModal(id) {
   document.getElementById('bm-color').value      = b?.book_color      || '#2d4a3e';
   document.getElementById('bm-sale').checked     = b?.book_sale       || false;
   document.getElementById('bm-sale-price').value = b?.book_sale_price || '';
+
+  // Reset image field
+  document.getElementById('bm-image').value = '';
+  document.getElementById('bm-img-name').textContent = 'No image chosen';
+  document.getElementById('bm-img-emoji').style.display = 'block';
+  const previewImg = document.getElementById('bm-img-preview-img');
+  previewImg.style.display = 'none';
+  previewImg.src = '';
+
+  // If editing, try to show existing image in preview
+  if (b) {
+    document.getElementById('bm-img-emoji').textContent = b.book_emoji || '📖';
+    const base = bookCoverImg(b.book_title);
+    _tryPreviewImage(previewImg, base, 0, b.book_emoji || '📖');
+  } else {
+    document.getElementById('bm-img-emoji').textContent = '📖';
+  }
+
   document.getElementById('book-modal').classList.add('open');
+}
+
+function _tryPreviewImage(img, base, extIdx, fallbackEmoji) {
+  if (extIdx >= IMG_EXTS.length) return;
+  const testImg = new Image();
+  testImg.onload = () => {
+    img.src = testImg.src;
+    img.style.display = 'block';
+    document.getElementById('bm-img-emoji').style.display = 'none';
+    document.getElementById('bm-img-name').textContent = 'Current image loaded';
+  };
+  testImg.onerror = () => _tryPreviewImage(img, base, extIdx + 1, fallbackEmoji);
+  testImg.src = `${base}.${IMG_EXTS[extIdx]}`;
+}
+
+function previewBookImage(input) {
+  const file = input.files[0];
+  if (!file) return;
+  document.getElementById('bm-img-name').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const previewImg = document.getElementById('bm-img-preview-img');
+    previewImg.src = e.target.result;
+    previewImg.style.display = 'block';
+    document.getElementById('bm-img-emoji').style.display = 'none';
+  };
+  reader.readAsDataURL(file);
 }
 
 async function saveBook() {
@@ -788,11 +859,43 @@ async function saveBook() {
     sale_price: parseFloat(document.getElementById('bm-sale-price').value) || null,
   };
   if (!data.title || !data.author) { toast('Title and author required.'); return; }
+
+  const saveBtn = document.getElementById('bm-save-btn');
+  saveBtn.textContent = 'Saving…'; saveBtn.disabled = true;
+
   try {
-    if (id) await PUT(`/api/books/${id}`, data);
-    else    await POST('/api/books', data);
-    closeModal('book-modal'); await loadAdminBooks(); toast('Book saved!');
-  } catch (e) { toast('Error: ' + e.message); }
+    // Step 1: save book details (JSON)
+    let book;
+    if (id) book = await PUT(`/api/books/${id}`, data);
+    else     book = await POST('/api/books', data);
+
+    // Step 2: upload image if one was chosen
+    const imageFile = document.getElementById('bm-image').files[0];
+    if (imageFile) {
+      const formData = new FormData();
+      formData.append('image', imageFile);
+      const imgRes = await fetch(`${API}/api/books/${book.book_id}/image`, {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + state.token },
+        body: formData,
+      });
+      if (!imgRes.ok) {
+        const err = await imgRes.json().catch(() => ({}));
+        toast(`Book saved but image failed: ${err.error || 'unknown error'}`);
+        closeModal('book-modal');
+        await loadAdminBooks();
+        return;
+      }
+    }
+
+    closeModal('book-modal');
+    await loadAdminBooks();
+    toast(imageFile ? 'Book and image saved!' : 'Book saved!');
+  } catch (e) {
+    toast('Error: ' + e.message);
+  } finally {
+    saveBtn.textContent = 'Save Book'; saveBtn.disabled = false;
+  }
 }
 
 async function deleteBook(id) {
