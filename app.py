@@ -23,8 +23,12 @@ from mysql.connector import pooling
 from flask import Flask, request, jsonify, g, send_from_directory
 from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
-
+from werkzeug.utils import secure_filename
 from logger_config import setup_logger
+
+ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
+RESOURCES_DIR = os.path.join(os.path.dirname(__file__), "resources")
+
 
 class MySQLJSONProvider(DefaultJSONProvider):
     """Handle MySQL types that standard JSON can't serialize."""
@@ -351,6 +355,43 @@ def delete_book(book_id, current_user):
         return jsonify({"error": "Book not found"}), 404
     execute("DELETE FROM books WHERE book_id = %s", (book_id,))
     return jsonify({"message": "Book deleted"})
+
+
+@app.route("/api/books/<int:book_id>/image", methods=["POST"])
+@admin_required
+def upload_book_image(book_id, current_user):
+    """Upload a cover image for a book — saves to resources/<book_title>.<ext>"""
+    book = query("SELECT book_title FROM books WHERE book_id = %s", (book_id,), one=True)
+    if not book:
+        return jsonify({"error": "Book not found"}), 404
+
+    if "image" not in request.files:
+        return jsonify({"error": "No image file provided"}), 400
+
+    file = request.files["image"]
+    if file.filename == "":
+        return jsonify({"error": "No file selected"}), 400
+
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ALLOWED_EXTENSIONS:
+        return jsonify({"error": f"File type not allowed. Use: {', '.join(ALLOWED_EXTENSIONS)}"}), 400
+
+    # Remove any existing cover images for this book (all extensions) before saving new one
+    title = book["book_title"]
+    safe_title = title.replace("<", "").replace(">", "").replace(":", "").replace('"', "") \
+                      .replace("/", "").replace("\\", "").replace("|", "").replace("?", "") \
+                      .replace("*", "").strip()
+    for old_ext in ALLOWED_EXTENSIONS:
+        old_path = os.path.join(RESOURCES_DIR, f"{safe_title}.{old_ext}")
+        if os.path.exists(old_path):
+            os.remove(old_path)
+
+    # Save the new image named after the book title
+    os.makedirs(RESOURCES_DIR, exist_ok=True)
+    save_path = os.path.join(RESOURCES_DIR, f"{safe_title}.{ext}")
+    file.save(save_path)
+
+    return jsonify({"message": "Image uploaded", "filename": f"{safe_title}.{ext}"}), 201
 
 
 # ══════════════════════════════════════════════
