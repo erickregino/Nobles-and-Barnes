@@ -221,7 +221,7 @@ def login():
         login_attempts[ip] = {"count": 0, "last_attempt": time.time()}
         
     record = login_attempts[ip]
-    if time.time() - record["last_attempt"] > 300:
+    if time.time() - record["last_attempt"] > 30:
         record["count"] = 0
         
     if record["count"] >= 5:
