@@ -23,8 +23,12 @@ from mysql.connector import pooling
 from flask import Flask, request, jsonify, g, send_from_directory
 from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
-
+from werkzeug.utils import secure_filename
 from logger_config import setup_logger
+
+ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp', 'gif'}
+RESOURCES_DIR = os.path.join(os.path.dirname(__file__), "resources")
+
 
 class MySQLJSONProvider(DefaultJSONProvider):
     """Handle MySQL types that standard JSON can't serialize."""
@@ -217,7 +221,7 @@ def login():
         login_attempts[ip] = {"count": 0, "last_attempt": time.time()}
         
     record = login_attempts[ip]
-    if time.time() - record["last_attempt"] > 300:
+    if time.time() - record["last_attempt"] > 30:
         record["count"] = 0
         
     if record["count"] >= 5:
@@ -353,6 +357,43 @@ def delete_book(book_id, current_user):
     return jsonify({"message": "Book deleted"})
 
 
+@app.route("/api/books/<int:book_id>/image", methods=["POST"])
+@admin_required
+def upload_book_image(book_id, current_user):
+    """Upload a cover image for a book — saves to resources/<book_title>.<ext>"""
+    book = query("SELECT book_title FROM books WHERE book_id = %s", (book_id,), one=True)
+    if not book:
+        return jsonify({"error": "Book not found"}), 404
+
+    if "image" not in request.files:
+        return jsonify({"error": "No image file provided"}), 400
+
+    file = request.files["image"]
+    if file.filename == "":
+        return jsonify({"error": "No file selected"}), 400
+
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ALLOWED_EXTENSIONS:
+        return jsonify({"error": f"File type not allowed. Use: {', '.join(ALLOWED_EXTENSIONS)}"}), 400
+
+    # Remove any existing cover images for this book (all extensions) before saving new one
+    title = book["book_title"]
+    safe_title = title.replace("<", "").replace(">", "").replace(":", "").replace('"', "") \
+                      .replace("/", "").replace("\\", "").replace("|", "").replace("?", "") \
+                      .replace("*", "").strip()
+    for old_ext in ALLOWED_EXTENSIONS:
+        old_path = os.path.join(RESOURCES_DIR, f"{safe_title}.{old_ext}")
+        if os.path.exists(old_path):
+            os.remove(old_path)
+
+    # Save the new image named after the book title
+    os.makedirs(RESOURCES_DIR, exist_ok=True)
+    save_path = os.path.join(RESOURCES_DIR, f"{safe_title}.{ext}")
+    file.save(save_path)
+
+    return jsonify({"message": "Image uploaded", "filename": f"{safe_title}.{ext}"}), 201
+
+
 # ══════════════════════════════════════════════
 #  ROUTES — DISCOUNTS
 # ══════════════════════════════════════════════
@@ -448,11 +489,12 @@ def place_order(current_user):
     if discount_code:
         disc = query("SELECT * FROM discounts WHERE discount_code = %s AND discount_active = 1", (discount_code,), one=True)
         if disc:
+            discount_value = float(disc["discount_value"])
             if disc["discount_type"] == "percent":
-                discount_amt = subtotal * (disc["discount_value"] / 100)
+                discount_amt = subtotal * (discount_value / 100.0)
             else:
-                discount_amt = min(disc["discount_value"], subtotal)
-
+                discount_amt = min(discount_value, subtotal)
+                
     taxable = max(0, subtotal - discount_amt)
     tax     = round(taxable * TAX_RATE, 2)
     total   = round(taxable + tax, 2)
@@ -526,6 +568,54 @@ def delete_user(uid, current_user):
     execute("DELETE FROM users WHERE user_id = %s", (uid,))
     return jsonify({"message": "User deleted"})
 
+@app.route("/api/users/<int:uid>", methods=["PUT"])
+@admin_required
+def update_user(uid, current_user):
+    user = query("SELECT * FROM users WHERE user_id = %s", (uid,), one=True)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+
+    data = request.get_json()
+
+    name  = (data.get("name")  or user["user_name"]).strip()
+    email = (data.get("email") or user["user_email"]).strip().lower()
+    role  = data.get("role") or user["user_role"]
+
+    # 🔒 Basic validation
+    if not name or not email:
+        return jsonify({"error": "Name and email required"}), 400
+
+    # 🔒 Prevent duplicate emails
+    existing = query(
+        "SELECT user_id FROM users WHERE user_email = %s AND user_id != %s",
+        (email, uid),
+        one=True
+    )
+    if existing:
+        return jsonify({"error": "Email already in use"}), 409
+
+    # 🔒 Prevent removing last admin (optional but smart)
+    if user["user_role"] == "admin" and role != "admin":
+        admin_count = query(
+            "SELECT COUNT(*) as count FROM users WHERE user_role = 'admin'",
+            one=True
+        )["count"]
+        if admin_count <= 1:
+            return jsonify({"error": "Cannot remove last admin"}), 403
+
+    execute(
+        """
+        UPDATE users
+        SET user_name = %s,
+            user_email = %s,
+            user_role = %s
+        WHERE user_id = %s
+        """,
+        (name, email, role, uid)
+    )
+
+    updated = query("SELECT * FROM users WHERE user_id = %s", (uid,), one=True)
+    return jsonify(safe_user(updated))
 
 # ══════════════════════════════════════════════
 #  SERVE RESOURCES (book cover images)
