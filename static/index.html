@@ -361,10 +361,101 @@
   </div>
 </div>
 
+<!-- USER MODAL -->
+<div class="modal-overlay" id="user-modal">
+  <div class="modal">
+    <h3 id="user-modal-title">Edit User</h3>
+    <input type="hidden" id="um-id">
+
+    <div class="form-group">
+      <label>Name</label>
+      <input type="text" id="um-name">
+    </div>
+
+    <div class="form-group">
+      <label>Email</label>
+      <input type="email" id="um-email">
+    </div>
+
+    <div class="form-group">
+      <label>Role</label>
+      <select id="um-role">
+        <option value="customer">Customer</option>
+        <option value="admin">Admin</option>
+      </select>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeModal('user-modal')">Cancel</button>
+      <button class="btn-save" onclick="saveUser()">Save</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 <footer><strong>Nobles & Barnes</strong> — A curated bookstore experience &nbsp;·&nbsp; © 2026</footer>
 
 <script>
+let _users = [];
+
+async function loadAdminUsers() {
+  _users = await GET('/api/users');
+
+  document.getElementById('admin-users-body').innerHTML = _users.map(u => `
+    <tr>
+      <td><strong>${u.user_name}</strong></td>
+      <td>${u.user_email}</td>
+      <td><span class="tag ${u.user_role === 'admin' ? 'tag-blue' : 'tag-green'}">${u.user_role}</span></td>
+      <td>${u.user_joined}</td>
+      <td>
+        ${u.user_role !== 'admin'
+          ? `
+            <button class="btn-edit" onclick="openUserModal(${u.user_id})">Edit</button>
+            <button class="btn-danger" onclick="deleteUser(${u.user_id})">Delete</button>
+          `
+          : 'Protected'
+        }
+      </td>
+    </tr>
+  `).join('');
+}
+
+function openUserModal(id) {
+  const u = _users.find(u => u.user_id === id);
+
+  document.getElementById('user-modal-title').textContent = 'Edit User';
+  document.getElementById('um-id').value    = u.user_id;
+  document.getElementById('um-name').value  = u.user_name;
+  document.getElementById('um-email').value = u.user_email;
+  document.getElementById('um-role').value  = u.user_role;
+
+  document.getElementById('user-modal').classList.add('open');
+}
+
+async function saveUser() {
+  const id = document.getElementById('um-id').value;
+
+  const data = {
+    name:  document.getElementById('um-name').value.trim(),
+    email: document.getElementById('um-email').value.trim(),
+    role:  document.getElementById('um-role').value
+  };
+
+  if (!data.name || !data.email) {
+    toast('Name and email required.');
+    return;
+  }
+
+  try {
+    await PUT(`/api/users/${id}`, data);
+    closeModal('user-modal');
+    await loadAdminUsers();
+    toast('User updated!');
+  } catch (e) {
+    toast('Error: ' + e.message);
+  }
+}
+
 // ──────────────────────────────────────────────
 //  CONFIG & STATE
 // ──────────────────────────────────────────────
@@ -952,17 +1043,6 @@ async function deleteDiscount(id) {
   catch (e) { toast('Error: ' + e.message); }
 }
 
-// Users
-async function loadAdminUsers() {
-  const users = await GET('/api/users');
-  document.getElementById('admin-users-body').innerHTML = users.map(u => `<tr>
-    <td><strong>${u.user_name}</strong></td><td>${u.user_email}</td>
-    <td><span class="tag ${u.user_role === 'admin' ? 'tag-blue' : 'tag-green'}">${u.user_role}</span></td>
-    <td>${u.user_joined}</td>
-    <td>${u.user_role !== 'admin' ? `<button class="btn-danger" onclick="deleteUser(${u.user_id})">Delete</button>` : '<span style="color:var(--muted);font-size:0.8rem">Protected</span>'}</td>
-  </tr>`).join('');
-}
-
 async function deleteUser(id) {
   if (!confirm('Delete this user?')) return;
   try { await DELETE(`/api/users/${id}`); await loadAdminUsers(); toast('User deleted.'); }
@@ -1006,6 +1086,22 @@ if (state.token) {
     .then(({ user }) => { state.user = user; localStorage.setItem('folio_user', JSON.stringify(user)); updateNav(); })
     .catch(() => { state.token = null; state.user = null; localStorage.clear(); updateNav(); });
 }
+
+// Fix modal closing when clicking inside
+document.querySelectorAll('.modal').forEach(modal => {
+  modal.addEventListener('click', e => {
+    e.stopPropagation();
+  });
+});
+
+// Only close when clicking the overlay background
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) {
+      overlay.classList.remove('open');
+    }
+  });
+});
 </script>
 </body>
 </html>

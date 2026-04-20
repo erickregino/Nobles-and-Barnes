@@ -568,6 +568,54 @@ def delete_user(uid, current_user):
     execute("DELETE FROM users WHERE user_id = %s", (uid,))
     return jsonify({"message": "User deleted"})
 
+@app.route("/api/users/<int:uid>", methods=["PUT"])
+@admin_required
+def update_user(uid, current_user):
+    user = query("SELECT * FROM users WHERE user_id = %s", (uid,), one=True)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+
+    data = request.get_json()
+
+    name  = (data.get("name")  or user["user_name"]).strip()
+    email = (data.get("email") or user["user_email"]).strip().lower()
+    role  = data.get("role") or user["user_role"]
+
+    # 🔒 Basic validation
+    if not name or not email:
+        return jsonify({"error": "Name and email required"}), 400
+
+    # 🔒 Prevent duplicate emails
+    existing = query(
+        "SELECT user_id FROM users WHERE user_email = %s AND user_id != %s",
+        (email, uid),
+        one=True
+    )
+    if existing:
+        return jsonify({"error": "Email already in use"}), 409
+
+    # 🔒 Prevent removing last admin (optional but smart)
+    if user["user_role"] == "admin" and role != "admin":
+        admin_count = query(
+            "SELECT COUNT(*) as count FROM users WHERE user_role = 'admin'",
+            one=True
+        )["count"]
+        if admin_count <= 1:
+            return jsonify({"error": "Cannot remove last admin"}), 403
+
+    execute(
+        """
+        UPDATE users
+        SET user_name = %s,
+            user_email = %s,
+            user_role = %s
+        WHERE user_id = %s
+        """,
+        (name, email, role, uid)
+    )
+
+    updated = query("SELECT * FROM users WHERE user_id = %s", (uid,), one=True)
+    return jsonify(safe_user(updated))
 
 # ══════════════════════════════════════════════
 #  SERVE RESOURCES (book cover images)
