@@ -279,6 +279,7 @@ def get_books():
         "price_desc":   "effective_price DESC",
         "title":        "book_title ASC",
         "availability": "book_qty DESC",
+        "qty_asc":      "book_qty ASC"
     }
     if sort in sort_map:
         sql += f" ORDER BY {sort_map[sort]}"
